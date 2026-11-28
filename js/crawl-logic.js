@@ -387,7 +387,7 @@
     var line = n === 1
       ? "There is currently 1 stand participating."
       : "There are currently " + n + " stands participating, with more joining every week.";
-    return line + " The full list is coming soon.";
+    return line + " The full list of stands will be revealed the morning of Saturday, December 19.";
   }
 
   function telHref(phone) {
