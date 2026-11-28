@@ -1,29 +1,29 @@
 /* Caches the crawl shell so the page reopens quickly.
    Live stand data and the rest of the site are left to the network. */
-var CACHE = "xmas-crawl-1";
+var CACHE = "xmas-crawl-2";
 var SHELL = [
   "/crawl2026/",
   "/crawl2026/map",
   "/crawl2026-preview-h4k9mq2x/",
   "/crawl2026-preview-h4k9mq2x/map",
-  "/css/crawl.css?v=20261127l",
+  "/css/crawl.css?v=20261127m",
   "/js/crawl.js",
   "/js/crawl-tour.js",
   "/js/crawl-logic.js",
   "/js/crawl-data.js",
   "/js/crawl-install.js",
-  "/images/crawl-icon-192.png",
-  "/images/crawl-icon-512.png",
-  "/images/apple-touch-icon.png",
-  "/images/logo.png",
-  "/images/favicon-32.png"
+  "/images/crawl/crawl-2026-icon-192.png",
+  "/images/crawl/crawl-2026-icon-512.png",
+  "/images/crawl/crawl-2026-apple-touch-icon.png",
+  "/images/crawl/crawl-2026-favicon-32.png",
+  "/images/crawl/crawl-2026-logo-512.webp"
 ];
 
 function crawlPath(path) {
   return path.indexOf("/crawl2026") === 0 ||
     path.indexOf("/css/crawl.css") === 0 ||
     path.indexOf("/js/crawl") === 0 ||
-    path.indexOf("/images/crawl-icon-") === 0;
+    path.indexOf("/images/crawl/") === 0;
 }
 
 self.addEventListener("install", function (event) {

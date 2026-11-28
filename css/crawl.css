@@ -127,6 +127,21 @@
 }
 .crawl-hero-inner { position: relative; z-index: 1; }
 .crawl-hero .kicker { color: #F0D78C; }
+.crawl-logo-title { margin: .2rem auto .4rem; }
+.crawl-logo-title img {
+  display: block;
+  width: min(92vw, 40rem);
+  height: auto;
+  margin: 0 auto;
+  border-radius: 12px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, .35);
+}
+.tour-logo {
+  display: block;
+  width: 7.5rem;
+  height: auto;
+  margin: 0 auto .35rem;
+}
 .marquee {
   position: relative;
   max-width: 34rem;
