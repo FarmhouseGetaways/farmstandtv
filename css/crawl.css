@@ -760,6 +760,7 @@ body.crawl-tour .masthead { flex-shrink: 0; }
 .ph-inline a { color: #7E1E2E; }
 .tour-lead { margin: 0 0 .8rem; color: var(--ink-soft); font-size: .95rem; }
 .tour-status { margin: 0 0 .7rem; color: var(--ink-soft); font-size: .9rem; min-height: 0; }
+.tour-progress:empty,
 .tour-status:empty { display: none; }
 .tour-leg { margin: 0 0 .85rem; padding-bottom: .85rem; border-bottom: 1px solid #E2DCC8; }
 .tour-next-label {
@@ -1055,6 +1056,7 @@ html.is-reordering body {
   background: radial-gradient(circle at 35% 32%, #fff8dc, #E4C56A 55%, #a67c2d);
   box-shadow: 0 0 0 2px #7E1E2E;
 }
+.install-tip[hidden] { display: none !important; }
 .install-tip {
   display: flex;
   align-items: center;
@@ -1187,4 +1189,276 @@ html.is-reordering body {
 
 @media (max-width: 63.99rem) {
   .tour-sheet { padding-bottom: calc(1.4rem + env(safe-area-inset-bottom)); }
+}
+
+/* Safe area is 0 in a normal browser window, and the notch / home
+   indicator once the page is saved to an iPhone home screen. */
+body.crawl .masthead { padding-top: env(safe-area-inset-top); }
+body.crawl:has(#install-tip:not([hidden])) .masthead { padding-top: 0; }
+body.crawl .install-tip { padding-top: calc(.65rem + env(safe-area-inset-top)); }
+
+/* ---------- phone: landing ----------
+   Desktop rules above stay as they are. This only tightens the crawl
+   page once the window is a phone: a smaller poster, less empty band,
+   and type that fits the width. No new copy. */
+@media (max-width: 46rem) {
+  .crawl-hero {
+    padding: 2.85rem 1.15rem 2.15rem;
+  }
+  .crawl-hero .kicker {
+    margin-bottom: .85rem;
+    letter-spacing: .18em;
+  }
+  .crawl-logo-title {
+    margin: 0 auto 1.05rem;
+  }
+  .crawl-logo-title img {
+    width: min(68vw, 16.5rem);
+    border: 3px solid #E4C56A;
+    border-radius: 18px;
+    box-shadow:
+      0 0 0 5px rgba(228, 197, 106, .22),
+      0 16px 36px rgba(0, 0, 0, .42);
+  }
+  .crawl-hero .lede {
+    font-size: 1.05rem;
+    line-height: 1.6;
+    color: #F4F7F2;
+    margin-bottom: 0;
+  }
+  .date-show { margin-top: 1.35rem; }
+  .date-kicker { margin-bottom: .55rem; letter-spacing: .16em; }
+  .cal-pair { gap: .55rem; }
+  .cal-tile { border-radius: 10px; box-shadow: 0 12px 28px rgba(0, 0, 0, .28); }
+  .cal-num { font-size: 3.15rem; padding-top: .35rem; }
+  .cal-mon { padding-bottom: .55rem; }
+  .cal-year { margin: .6rem 0 .2rem; font-size: 1.2rem; }
+  .crawl-countdown { margin-top: .7rem; font-size: .92rem; }
+
+  .crawl .display {
+    font-size: clamp(2.15rem, 8vw, 2.65rem);
+    line-height: 1.08;
+    margin-bottom: .75rem;
+  }
+  .crawl .chan::after {
+    font-size: 2rem;
+    top: 1.35rem;
+  }
+  .crawl-prize,
+  .crawl-how,
+  .crawl-lineup,
+  .crawl-road,
+  .crawl-cta {
+    padding-block: 2.85rem 2.35rem;
+  }
+  .crawl-soon {
+    padding-block: 2.7rem 2.5rem;
+  }
+  .crawl-prize .wrap {
+    border-radius: 14px;
+    padding: 1.2rem 1.05rem 1.25rem;
+  }
+  .crawl-prize .kicker { margin-bottom: .7rem; }
+  .crawl-prize .lede,
+  .crawl-soon .lede,
+  .crawl-lineup .lede {
+    font-size: 1.05rem;
+    line-height: 1.6;
+    margin-bottom: 0;
+  }
+  .crawl-soon .centered .lede {
+    text-align: center;
+  }
+  .crawl-soon .kicker { margin-bottom: .65rem; }
+  .crawl-card {
+    border-radius: 12px;
+    padding: 1rem 1rem 1.05rem 1.15rem;
+  }
+  .crawl-lineup .crawl-more { margin-top: .85rem; }
+
+  .tour-go {
+    border-radius: 12px;
+    letter-spacing: .12em;
+  }
+}
+
+/* ---------- phone and tablet: Start the tour bar ----------
+   The sheet stacks under the map until 64rem. Pin Start / Resume to the
+   bottom edge there. The desktop sidebar keeps the button in the flow.
+   tour-can-start is on the body only while that button is showing. */
+@media (max-width: 63.99rem) {
+  body.crawl-tour.tour-can-start #btn-start {
+    position: fixed;
+    z-index: 60;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: block;
+    width: 100%;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    border-top: 3px solid #E4C56A;
+    background: #7E1E2E;
+    color: #F6E2A4;
+    font-weight: 700;
+    font-size: 1.08rem;
+    letter-spacing: .14em;
+    line-height: 1.2;
+    text-align: center;
+    padding: 1.05rem 1.15rem;
+    padding-left: max(1.15rem, env(safe-area-inset-left));
+    padding-right: max(1.15rem, env(safe-area-inset-right));
+    padding-bottom: calc(1.05rem + env(safe-area-inset-bottom));
+    box-shadow: 0 -10px 28px rgba(12, 20, 16, .28);
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+  body.crawl-tour.tour-can-start #btn-start:hover,
+  body.crawl-tour.tour-can-start #btn-start:active {
+    background: #7E1E2E;
+    color: #F6E2A4;
+    transform: none;
+  }
+  body.crawl-tour.tour-can-start #btn-start:active {
+    background: #5E1622;
+  }
+  body.crawl-tour.tour-can-start #btn-start:focus-visible {
+    outline: 3px solid #F6E7B0;
+    outline-offset: -6px;
+  }
+  body.crawl-tour.tour-can-start .tour-sheet {
+    padding-bottom: 5.6rem;
+    padding-bottom: calc(5.6rem + env(safe-area-inset-bottom));
+  }
+  body.crawl-tour.tour-can-start,
+  html:has(body.crawl-tour.tour-can-start) {
+    scroll-padding-bottom: 5.6rem;
+    scroll-padding-bottom: calc(5.6rem + env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 46rem) {
+  /* A shorter map on a phone, so the first stop and, once the tour is
+     running, Directions sit above the fold instead of under the bar. */
+  body.crawl-tour .tour-map {
+    height: 30vh;
+    min-height: 200px;
+  }
+  body.crawl-tour .tour-sheet { padding-top: .8rem; }
+  body.crawl-tour .stamp-card {
+    margin-bottom: .55rem;
+    padding: .55rem .7rem .55rem;
+  }
+  body.crawl-tour .stamp-dots { gap: .28rem; }
+  body.crawl-tour .stamp-dots i { width: 15px; height: 15px; }
+  body.crawl-tour .tour-logo {
+    width: 5.15rem;
+    margin-bottom: .15rem;
+    border-radius: 10px;
+    box-shadow: 0 8px 18px rgba(23, 26, 21, .14);
+  }
+  body.crawl-tour .map-when { margin-bottom: .45rem; }
+  body.crawl-tour .tour-lead { margin-bottom: .35rem; }
+  body.crawl-tour .tour-leg { margin-bottom: .45rem; padding-bottom: .45rem; }
+  body.crawl-tour .tour-leg h2 {
+    font-size: 2.05rem;
+    margin: .08rem 0 .15rem;
+  }
+}
+
+@media (max-width: 63.99rem) and (hover: hover) {
+  body.crawl-tour.tour-can-start #btn-start:hover {
+    background: #6A1826;
+    color: #F6E2A4;
+  }
+}
+
+@keyframes start-pulse {
+  0%, 100% {
+    box-shadow: 0 -10px 28px rgba(12, 20, 16, .28);
+    border-top-color: #E4C56A;
+  }
+  50% {
+    box-shadow:
+      0 -10px 28px rgba(12, 20, 16, .28),
+      0 -2px 22px rgba(228, 197, 106, .55);
+    border-top-color: #FFE7A3;
+  }
+}
+@media (max-width: 63.99rem) and (prefers-reduced-motion: no-preference) {
+  body.crawl-tour.tour-can-start #btn-start {
+    animation: start-pulse 2.6s ease-in-out infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.crawl-tour.tour-can-start #btn-start { animation: none; }
+}
+
+/* A pin tap on the phone map. The card is fixed to the screen, above
+   Start the tour while that bar is showing, so the stand name stays
+   readable. Desktop keeps the Leaflet popup on the wide map. */
+.pin-card {
+  position: fixed;
+  z-index: 70;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: min(46vh, 22rem);
+  overflow: auto;
+  background: #F7F4EA;
+  color: #171A15;
+  border-top: 3px solid #E4C56A;
+  box-shadow: 0 -14px 36px rgba(12, 20, 16, .32);
+  padding: .85rem 2.8rem .95rem 1.05rem;
+  padding-bottom: calc(.95rem + env(safe-area-inset-bottom));
+  padding-left: max(1.05rem, env(safe-area-inset-left));
+  padding-right: max(2.8rem, env(safe-area-inset-right));
+}
+body.crawl-tour.tour-can-start .pin-card {
+  bottom: calc(3.6rem + env(safe-area-inset-bottom));
+  padding-bottom: .95rem;
+}
+.pin-card-x {
+  position: absolute;
+  top: .3rem;
+  right: max(.35rem, env(safe-area-inset-right));
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #7E1E2E;
+  font-size: 1.7rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.pin-card-x:focus-visible {
+  outline: 3px solid #7E1E2E;
+  outline-offset: -4px;
+}
+.pin-card .pop h3 {
+  font-size: 1.7rem;
+  margin: 0 .2rem .25rem 0;
+}
+.pin-card .pop-addr,
+.pin-card .pop-hours { font-size: .95rem; }
+.pin-card .pop-links { margin-top: .7rem !important; }
+.pin-card .pop-links a,
+.pin-card .pop-links a:first-child {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  text-align: center;
+  background: #7E1E2E;
+  color: #F6E2A4;
+  font-size: .8rem;
+  letter-spacing: .12em;
+  padding: .75rem 1rem;
+  border-radius: 8px;
+}
+.pin-card .pop-links a:hover,
+.pin-card .pop-links a:first-child:hover {
+  background: #5E1622;
+  color: #F6E2A4;
 }

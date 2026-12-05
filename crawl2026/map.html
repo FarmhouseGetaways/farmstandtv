@@ -11,7 +11,7 @@
   gtag('js', new Date());
   gtag('config', 'G-Q1BMT5J9KE');
 </script>
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>Ramona Farm Stand Christmas Crawl map | Farmstand.TV</title>
 <meta name="description" content="Map for the Ramona Farm Stand Christmas Crawl, December 19 and 20, 2026, 9 AM to 5 PM. Tap Start the tour and go from stand to stand.">
@@ -35,10 +35,10 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#7E1E2E">
 <link rel="stylesheet" href="/css/site.css?v=20261127b">
-<link rel="stylesheet" href="/css/crawl.css?v=20261127m">
+<link rel="stylesheet" href="/css/crawl.css?v=20261205a">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 </head>
-<body class="crawl crawl-tour">
+<body class="crawl crawl-tour tour-can-start">
 <a class="skip" href="#tour-sheet">Skip to the tour</a>
 <div id="install-tip" class="install-tip" hidden>
   <p id="install-text">Add Xmas Crawl to your home screen.</p>
@@ -114,6 +114,11 @@
     <noscript><p><a href="/crawl2026">Back to the crawl.</a></p></noscript>
   </aside>
 </main>
+
+<aside id="pin-card" class="pin-card is-off" aria-labelledby="pin-card-title" hidden>
+  <button type="button" id="pin-card-x" class="pin-card-x" aria-label="Close">×</button>
+  <div id="pin-card-body"></div>
+</aside>
 
 <dialog id="celebrate" class="celebrate" aria-labelledby="cel-name">
   <div class="confetti" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>

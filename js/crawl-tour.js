@@ -227,6 +227,7 @@
     }
     var map = L.map(el.map, { scrollWheelZoom: false, attributionControl: true }).setView(CENTER, 12);
     state.map = map;
+    map.on("click", hidePinCard);
     map.createPane("routes");
     map.getPane("routes").style.zIndex = 410;
     map.createPane("you");
@@ -306,17 +307,61 @@
     return bits.join("");
   }
 
+  /* The phone map is a short strip under a sticky header. A Leaflet popup
+     opens above its pin and ends up under that header and the browser
+     chrome. On a phone the same details go in a card at the bottom of
+     the screen, above Start the tour when that bar is up. */
+  function phoneMap() {
+    return window.matchMedia("(max-width: 63.99rem)").matches;
+  }
+
+  function hidePinCard() {
+    var card = document.getElementById("pin-card");
+    if (!card) return;
+    card.hidden = true;
+    card.classList.add("is-off");
+  }
+
+  function showPinCard(s) {
+    var card = document.getElementById("pin-card");
+    var body = document.getElementById("pin-card-body");
+    if (!card || !body || !s) return;
+    if (s._marker && s._marker.closePopup) s._marker.closePopup();
+    body.innerHTML = popupHtml(s);
+    var heading = body.querySelector("h3");
+    if (heading) heading.id = "pin-card-title";
+    card.hidden = false;
+    card.classList.remove("is-off");
+  }
+
+  function openStandInfo(s) {
+    if (!s) return;
+    if (phoneMap()) showPinCard(s);
+    else if (s._marker) s._marker.openPopup();
+  }
+
   function renderMarkers() {
     if (!state.markers) return;
     state.markers.clearLayers();
     var next = nextStop();
+    var onPhone = phoneMap();
     state.stands.forEach(function (s, i) {
       s._marker = null;
       if (!CrawlLogic.located(s)) return;
       var kind = isVis(s) ? "visited" : (next && keyOf(next) === keyOf(s) ? "next" : "rest");
-      var marker = L.marker([s.lat, s.lng], { icon: pinIcon(i + 1, kind), title: shown(s), zIndexOffset: kind === "next" ? 400 : 0 })
-        .bindPopup(popupHtml(s))
-        .addTo(state.markers);
+      var marker = L.marker([s.lat, s.lng], { icon: pinIcon(i + 1, kind), title: shown(s), zIndexOffset: kind === "next" ? 400 : 0 });
+      if (onPhone) {
+        marker.on("click", function () { showPinCard(s); });
+      } else {
+        marker.bindPopup(popupHtml(s), {
+          autoPan: true,
+          keepInView: true,
+          autoPanPaddingTopLeft: [28, 28],
+          autoPanPaddingBottomRight: [28, 28],
+          maxWidth: 280
+        });
+      }
+      marker.addTo(state.markers);
       s._marker = marker;
     });
   }
@@ -817,7 +862,7 @@
     if (!s || !s._marker || !state.map) return;
     state.follow = false;
     state.map.flyTo([s.lat, s.lng], 15, { duration: reduced ? 0 : 0.55, animate: !reduced });
-    s._marker.openPopup();
+    openStandInfo(s);
   }
 
   function ensureFix(cb) {
@@ -881,7 +926,7 @@
     if (s && s._marker && state.map) {
       state.follow = false;
       state.map.setView([s.lat, s.lng], 15, { animate: !reduced });
-      s._marker.openPopup();
+      openStandInfo(s);
     }
   }
 
@@ -940,6 +985,10 @@
 
     show(el.start, !state.active && !done);
     if (el.start) el.start.textContent = nVis > 0 ? "Resume the tour" : "Start the tour";
+    /* Phones pin that button to the bottom edge. Drop the class once the
+       tour is running, or finished, so the bar is gone and Directions,
+       Skip, and End sit in the sheet instead of under it. */
+    document.body.classList.toggle("tour-can-start", !state.active && !done);
     show(el.end, state.active && !done);
     if (el.orderBtn) show(el.orderBtn, !done && unvisited().length > 1);
 
@@ -973,6 +1022,18 @@
   }
 
   function bind() {
+    var pinX = document.getElementById("pin-card-x");
+    if (pinX) pinX.addEventListener("click", hidePinCard);
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") hidePinCard();
+    });
+    var phoneQuery = window.matchMedia("(max-width: 63.99rem)");
+    if (phoneQuery.addEventListener) {
+      phoneQuery.addEventListener("change", function () {
+        hidePinCard();
+        renderMarkers();
+      });
+    }
     if (el.start) el.start.addEventListener("click", startWatch);
     if (el.end) el.end.addEventListener("click", endTour);
     if (el.skip) el.skip.addEventListener("click", skipStop);
