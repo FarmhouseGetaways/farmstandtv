@@ -38,7 +38,7 @@
 if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElement.className+=' js';
 </script>
 <link rel="stylesheet" href="/css/site.css?v=20261127b">
-<link rel="stylesheet" href="/css/crawl.css?v=20261206a">
+<link rel="stylesheet" href="/css/crawl.css?v=20261206b">
 <script src="/js/scroll-progress.js" defer></script>
 </head>
 <body class="crawl">
@@ -106,26 +106,17 @@ if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)document.docum
     </div>
   </section>
 
-  <section class="band crawl-road scallop chan needs-stands" data-ch="02" hidden>
+  <section class="band paper crawl-how-plain" id="how-it-works">
     <div class="wrap">
-      <span class="kicker">On December 19 and 20</span>
-      <h2 class="display">How the crawl <em class="lit">works.</em></h2>
-      <ol class="road">
-        <li>
-          <span class="bulb" aria-hidden="true"></span>
-          <p>Tap Start the tour. It starts at Mini Barn Market.</p>
-        </li>
-        <li>
-          <span class="bulb" aria-hidden="true"></span>
-          <p>Follow the map to each stand</p>
-        </li>
-        <li>
-          <span class="bulb" aria-hidden="true"></span>
-          <p>Collect a stamp at every stop</p>
-          <div class="punch" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-        </li>
+      <span class="kicker">December 19 and 20, 2026</span>
+      <h2 class="headline">How it works.</h2>
+      <ol class="plain-steps">
+        <li id="how-step-1">On December 19 or 20, from 9 AM to 5 PM, start at the first stop, or pick your own.</li>
+        <li>Want a different order? Drag the stops into the order you like.</li>
+        <li>Tap your next stop and drive there. Your stamp fills in when you arrive.</li>
+        <li>Keep going until your stamp card is full.</li>
       </ol>
-      <div class="tour-go-wrap">
+      <div class="tour-go-wrap needs-stands" hidden>
         <p class="tour-go-note">The tour starts at Mini Barn Market.</p>
         <a class="tour-go" id="tour-link" href="#start">Start the tour</a>
       </div>

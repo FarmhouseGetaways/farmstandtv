@@ -1007,18 +1007,21 @@
           ? ". Stamped."
           : skipped
             ? ". Skipped."
-            : ". Press and hold to move it. Alt and the arrow keys move it.");
+            : ". Drag the handle to move it. Alt and the arrow keys move it.");
         var side = vis
           ? '<span class="ord-stamp">Stamped</span>'
           : skipped
             ? '<span class="ord-stamp">Skipped</span>'
             : "";
+        var handle = (vis || skipped)
+          ? ""
+          : '<button type="button" class="drag-handle" aria-label="Drag to move"></button>';
         return '<li class="' + cls + '" tabindex="0" data-key="' + esc(key) + '" data-visited="' + (vis || skipped ? "1" : "0") + '" aria-label="' + esc(label) + '">' +
           '<span class="ord-num">' + (i + 1) + "</span>" +
           '<span class="ord-text"><span class="ord-name">' + esc(shown(s)) +
             (s.ours ? ' <span class="fsrow-ours">Ours</span>' : "") + "</span>" +
             (s.address ? '<span class="ord-addr">' + esc(s.address) + "</span>" : "") +
-          "</span>" + side + "</li>";
+          "</span>" + side + handle + "</li>";
       }).join("");
     }
 
@@ -1103,7 +1106,8 @@
      a lifted card; we scroll it ourselves when the finger nears the edge. */
   function onOrderPointerDown(e) {
     if (e.pointerType === "mouse" && e.button !== 0) return;
-    if (e.target.closest && e.target.closest("button, a")) return;
+    var handle = e.target.closest && e.target.closest(".drag-handle");
+    if (!handle && e.target.closest && e.target.closest("button, a")) return;
     var row = e.target.closest ? e.target.closest("#tour-order li") : null;
     if (!row || row.getAttribute("data-visited") === "1") return;
     if (drag && drag.lifted) return;
@@ -1120,8 +1124,10 @@
       currentDY: 0,
       lifted: false,
       moved: false,
-      timer: setTimeout(liftRow, HOLD_MS)
+      fromHandle: !!handle,
+      timer: handle ? null : setTimeout(liftRow, HOLD_MS)
     };
+    if (handle && e.cancelable) e.preventDefault();
   }
 
   function dist2(e) {
@@ -1270,7 +1276,7 @@
   function onOrderPointerMove(e) {
     if (!drag || e.pointerId !== drag.pointer) return;
     if (!drag.lifted) {
-      if (drag.pointerType === "mouse") {
+      if (drag.pointerType === "mouse" || drag.fromHandle) {
         if (dist2(e) > 25) liftRow();
       } else if (dist2(e) > 144) {
         cancelHold();
