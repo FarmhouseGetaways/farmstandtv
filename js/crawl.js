@@ -55,7 +55,7 @@
     }
     if (open) {
       var step1 = document.getElementById("how-step-1");
-      if (step1) step1.textContent = "On December 19 or 20, from 9 AM to 5 PM, start at Mini Barn Market, or pick your own first stop.";
+      if (step1) step1.textContent = "December 19 or 20, 9 AM to 5 PM. Start at Mini Barn Market, or pick your own first stop.";
       document.body.classList.add("has-tour-go");
       var road = document.querySelector(".road");
       if (road && !road.getAttribute("data-ready")) {
