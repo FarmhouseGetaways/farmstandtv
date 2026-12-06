@@ -825,7 +825,7 @@ body.crawl-tour .masthead { flex-shrink: 0; }
   text-underline-offset: .15em;
 }
 #order-panel { margin-top: .8rem; }
-.stamp-dots i.is-skip {
+.stamp-mark.is-skip {
   border-style: solid;
   background: #E4DDD0;
 }
@@ -1044,14 +1044,17 @@ html.is-reordering body {
 }
 .stamp-dots { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .45rem; min-height: 0; }
 .stamp-dots:empty { display: none; }
-.stamp-dots i {
+.stamp-mark {
+  display: block;
   width: 18px;
   height: 18px;
   border-radius: 50%;
   border: 2px dashed rgba(126, 30, 46, .55);
   background: transparent;
+  box-sizing: border-box;
 }
-.stamp-dots i.is-on {
+.stamp-num { display: none; }
+.stamp-mark.is-on {
   border-style: solid;
   background: radial-gradient(circle at 35% 32%, #fff8dc, #E4C56A 55%, #a67c2d);
   box-shadow: 0 0 0 2px #7E1E2E;
@@ -1346,12 +1349,6 @@ body.crawl .install-tip { padding-top: calc(.65rem + env(safe-area-inset-top)); 
     min-height: 200px;
   }
   body.crawl-tour .tour-sheet { padding-top: .8rem; }
-  body.crawl-tour .stamp-card {
-    margin-bottom: .55rem;
-    padding: .55rem .7rem .55rem;
-  }
-  body.crawl-tour .stamp-dots { gap: .28rem; }
-  body.crawl-tour .stamp-dots i { width: 15px; height: 15px; }
   body.crawl-tour .tour-logo {
     width: 5.15rem;
     margin-bottom: .15rem;
@@ -1365,6 +1362,73 @@ body.crawl .install-tip { padding-top: calc(.65rem + env(safe-area-inset-top)); 
     font-size: 2.05rem;
     margin: .08rem 0 .15rem;
   }
+}
+
+/* Phone and tablet: the stamp card is the width of the screen, and each
+   stop is a circle big enough to read its number. Desktop keeps the
+   small marks in the sidebar. */
+@media (max-width: 63.99rem) {
+  body.crawl-tour .stamp-card {
+    margin: 0 calc(var(--gutter) * -1) .85rem;
+    padding: .95rem 1rem 1.05rem;
+    border: 0;
+    border-radius: 0;
+    border-top: 3px solid #7E1E2E;
+    border-bottom: 3px solid #E4C56A;
+    background:
+      radial-gradient(ellipse 70% 80% at 0% 0%, rgba(228, 197, 106, .42), transparent 55%),
+      #FFF8EA;
+  }
+  body.crawl-tour .stamp-card p {
+    text-align: center;
+    font-size: .92rem;
+    letter-spacing: .08em;
+    line-height: 1.35;
+  }
+  body.crawl-tour .stamp-card .tour-progress {
+    margin: .35rem 0 0;
+    font-size: 1rem;
+    font-weight: 700;
+    letter-spacing: 0;
+    text-transform: none;
+    color: #1A1408;
+  }
+  body.crawl-tour .stamp-dots {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(2.65rem, 1fr));
+    gap: .45rem .4rem;
+    margin-top: .75rem;
+  }
+  body.crawl-tour .stamp-mark {
+    width: auto;
+    height: auto;
+    aspect-ratio: 1;
+    display: grid;
+    place-items: center;
+    border-width: 2px;
+    background: rgba(255, 255, 255, .72);
+  }
+  body.crawl-tour .stamp-num {
+    display: block;
+    font-family: var(--body);
+    font-size: clamp(.9rem, 3.6vw, 1.15rem);
+    font-weight: 700;
+    line-height: 1;
+    color: #7E1E2E;
+  }
+  body.crawl-tour .stamp-mark.is-on {
+    border-color: #7E1E2E;
+    background: radial-gradient(circle at 50% 42%, #fff6d4 0 26%, #E4C56A 58%, #b8892e 100%);
+    box-shadow: inset 0 0 0 3px rgba(126, 30, 46, .28);
+  }
+  body.crawl-tour .stamp-mark.is-on .stamp-num { color: #1A1408; }
+  body.crawl-tour .stamp-mark.is-skip {
+    border-style: solid;
+    border-color: #C4BBA4;
+    background: #E4DDD0;
+    box-shadow: none;
+  }
+  body.crawl-tour .stamp-mark.is-skip .stamp-num { color: #6A6558; }
 }
 
 @media (max-width: 63.99rem) and (hover: hover) {

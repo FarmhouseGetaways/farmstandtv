@@ -944,12 +944,16 @@
     var cardLabel = document.getElementById("stamp-card-label");
     if (dots) {
       var marks = "";
-      state.stands.forEach(function (s) {
-        marks += '<i class="' + (isVis(s) ? "is-on" : (isSkipped(s) ? "is-skip" : "")) + '"></i>';
+      state.stands.forEach(function (s, i) {
+        var cls = isVis(s) ? "is-on" : (isSkipped(s) ? "is-skip" : "");
+        var word = isVis(s) ? "Stamped." : (isSkipped(s) ? "Skipped." : "");
+        var label = shown(s) + (word ? ". " + word : ".");
+        marks += '<span class="stamp-mark ' + cls + '" role="img" aria-label="' + esc(label) + '">' +
+          '<span class="stamp-num" aria-hidden="true">' + (i + 1) + "</span></span>";
       });
       dots.innerHTML = marks;
     }
-    if (cardLabel) cardLabel.textContent = doneLine || "Collect a stamp at every stop.";
+    if (cardLabel) cardLabel.textContent = "Collect a stamp at every stop.";
 
     if (el.idle) {
       if (!state.stands.length) {
