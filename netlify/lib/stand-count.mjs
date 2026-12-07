@@ -1,29 +1,18 @@
-/* How many stands in the live directory are actually in Ramona.
+/* How many stands are in the live directory.
 
-   The directory also carries stands in Alpine, Poway, and Santa Ysabel.
-   Those stay on the map. They are not part of "Ramona, which is home to
-   N farm stands."
-
-   A stand counts when its city is Ramona, or when the address names
-   Ramona immediately before the state. "Ramona St" in another city does
-   not count. "2176 Ramona St, Ramona, CA" does.
+   That is the whole list: Ramona, and the stands in Alpine, Poway, and
+   Santa Ysabel. The copy says "in and around Ramona" because the number
+   is not Ramona's alone.
 */
 
-export const STAND_COUNT_TOKEN = "{{RAMONA_STAND_COUNT}}";
+export const STAND_COUNT_TOKEN = "{{STAND_COUNT}}";
 
-const RAMONA_CITY = /\bramona\s*,?\s*(ca|california)\b/i;
-
-export function isRamonaStand(stand) {
-  if (!stand || typeof stand !== "object") return false;
-  const city = String(stand.city || "").trim();
-  if (city) return /^ramona$/i.test(city);
-  return RAMONA_CITY.test(String(stand.address || ""));
-}
-
-export function countRamonaStands(data) {
+export function countStands(data) {
   const stands = Array.isArray(data) ? data : (data && data.stands) || [];
   let n = 0;
-  for (const stand of stands) if (isRamonaStand(stand)) n += 1;
+  for (const stand of stands) {
+    if (stand && typeof stand === "object") n += 1;
+  }
   return n;
 }
 

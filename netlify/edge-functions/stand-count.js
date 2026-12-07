@@ -1,10 +1,12 @@
-/* Writes Ramona's exact stand count into the HTML before it is sent.
+/* Writes the directory's exact stand count into the HTML before it is sent.
 
-   Crawlers do not run the map's JavaScript, so the number in the page,
-   the meta description, Open Graph, Twitter, and JSON-LD has to already
-   be in the response. The source pages keep {{RAMONA_STAND_COUNT}} and
-   this function fills it from the same live directory the map uses,
-   falling back to /data/stands.json when that directory cannot be read.
+   The number is every stand in the directory, including Alpine, Poway,
+   and Santa Ysabel. Crawlers do not run the map's JavaScript, so the
+   number in the page, the meta description, Open Graph, Twitter, and
+   JSON-LD has to already be in the response. The source pages keep
+   {{STAND_COUNT}} and this function fills it from the same live directory
+   the map uses, falling back to /data/stands.json when that directory
+   cannot be read.
 
    A stand approved in farmhouse-admin shows up here on the same cycle as
    the map: the directory caches for about a minute, and so does this.
@@ -14,7 +16,7 @@
 
 import {
   applyStandCount,
-  countRamonaStands,
+  countStands,
   STAND_COUNT_TOKEN,
 } from "../lib/stand-count.mjs";
 
@@ -26,11 +28,11 @@ let cache = { count: 0, at: 0 };
 async function readJson(url) {
   const res = await fetch(url, { headers: { accept: "application/json" } });
   if (!res.ok) return 0;
-  const n = countRamonaStands(await res.json());
+  const n = countStands(await res.json());
   return n > 0 ? n : 0;
 }
 
-async function ramonaCount(request) {
+async function directoryCount(request) {
   const now = Date.now();
   if (cache.count > 0 && now - cache.at < TTL_MS) return cache.count;
 
@@ -73,7 +75,7 @@ export default async (request, context) => {
   if (!html.includes(STAND_COUNT_TOKEN)) return page(response, html);
 
   try {
-    const count = await ramonaCount(request);
+    const count = await directoryCount(request);
     if (!count) return page(response, html);
     return page(response, applyStandCount(html, count));
   } catch (e) {
