@@ -13,13 +13,14 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Ramona Farmstand Map | Farmstand.TV</title>
-<meta name="description" content="Every working farm stand in Ramona, California, on one map. Drive it in Google Maps, fly it in Google Earth, or print the illustrated version for the glovebox.">
+<meta name="description" content="Ramona, which is home to {{RAMONA_STAND_COUNT}} farm stands, on one map. Drive it in Google Maps, fly it in Google Earth, or print the illustrated version for the glovebox.">
 <link rel="canonical" href="https://farmstandtv.com/maps">
 <meta property="og:title" content="The Ramona Farmstand Map | Farmstand.TV">
-<meta property="og:description" content="Every working farm stand in Ramona, California, on one map. Drive it in Google Maps, fly it in Google Earth, or print the illustrated version for the glovebox.">
+<meta property="og:description" content="Ramona, which is home to {{RAMONA_STAND_COUNT}} farm stands, on one map. Drive it in Google Maps, fly it in Google Earth, or print the illustrated version for the glovebox.">
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://farmstandtv.com/images/ramona-farmstand-map.jpg">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:description" content="Ramona, which is home to {{RAMONA_STAND_COUNT}} farm stands, on one map. Drive it in Google Maps, fly it in Google Earth, or print the illustrated version for the glovebox.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Karla:ital,wght@0,400;0,500;0,700;1,400&display=swap" rel="stylesheet">
@@ -33,6 +34,15 @@ if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)document.docum
 </script>
 <link rel="stylesheet" href="/css/site.css?v=20261127b">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "name": "The Ramona Farmstand Map",
+  "url": "https://farmstandtv.com/maps",
+  "description": "Ramona, which is home to {{RAMONA_STAND_COUNT}} farm stands, on one map."
+}
+</script>
 <script src="/js/scroll-progress.js" defer></script>
 </head>
 <body>
@@ -57,7 +67,7 @@ if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)document.docum
     <div class="wrap centered">
       <span class="kicker">Free &middot; no sign-up &middot; ours</span>
       <h1 class="mega" style="max-width:13ch;margin-inline:auto;">The Ramona Farmstand Map</h1>
-      <p class="lede">More than thirty working farm stands sit on this plateau, and the number keeps moving. Stands open, stands close, and new ones turn up where nobody was looking. We redraw it when they do.</p>
+      <p class="lede">{{RAMONA_STAND_COUNT}} farm stands sit on this plateau, and the number keeps moving. Stands open, stands close, and new ones turn up where nobody was looking. We redraw it when they do.</p>
     </div>
   </section>
 

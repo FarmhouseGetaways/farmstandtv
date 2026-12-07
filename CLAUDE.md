@@ -67,6 +67,15 @@ usage — and live in no repository.
   regenerated from Cory's Google My Map ("Ramona Farm Stands - V6"). Never
   hand-edit those files; the landmarks/roads layers are a deliberate,
   separate flourish this live change doesn't touch.
+- **The number of Ramona stands in the copy is filled on each request.**
+  Home and `/maps` keep `{{RAMONA_STAND_COUNT}}` in the visible line, the
+  meta description, Open Graph, Twitter, and JSON-LD.
+  `netlify/edge-functions/stand-count.js` counts stands whose city is
+  Ramona in the same live directory the map reads (fallback
+  `data/stands.json`) and writes that exact number into the HTML before
+  it is sent. Crawlers do not run `js/map.js`, so a build-time stamp would
+  go stale the moment a stand is approved. Do not hardcode a count, do not
+  round it, and do not put a crawl lineup count in the copy.
 - **`"ours": true` marks our own stand.** `js/map.js` sorts it first and
   tags it "Ours" regardless of which source (live or fallback) supplied it —
   the live endpoint already carries this flag from farmhouse-app's own data.
