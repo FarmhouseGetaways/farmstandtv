@@ -1,11 +1,9 @@
 /* Caches the crawl shell so the page reopens quickly.
    Live stand data and the rest of the site are left to the network. */
-var CACHE = "xmas-crawl-7";
+var CACHE = "xmas-crawl-8";
 var SHELL = [
   "/crawl2026/",
   "/crawl2026/map",
-  "/crawl2026-preview-h4k9mq2x/",
-  "/crawl2026-preview-h4k9mq2x/map",
   "/css/crawl.css?v=20261207a",
   "/js/crawl.js",
   "/js/crawl-tour.js",
@@ -20,7 +18,8 @@ var SHELL = [
 ];
 
 function crawlPath(path) {
-  return path.indexOf("/crawl2026") === 0 ||
+  if (path.indexOf("/crawl2026-preview-") === 0) return false;
+  return path === "/crawl2026" || path.indexOf("/crawl2026/") === 0 ||
     path.indexOf("/css/crawl.css") === 0 ||
     path.indexOf("/js/crawl") === 0 ||
     path.indexOf("/images/crawl/") === 0;
