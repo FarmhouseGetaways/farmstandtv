@@ -1,7 +1,8 @@
 /* Pure helpers for the Christmas Crawl. No DOM, no network.
  *
- * The lineup lives in data/crawl2026.json. This file only decides how a
- * name, id, or slug in that list is matched to a stand, how a drive is
+ * The lineup lives in data/crawl2026.json, and on the private preview in
+ * the list the page loads on top of that file. This file only decides how
+ * a name, id, or slug in that list is matched to a stand, how a drive is
  * ordered from where someone is standing, and when a stop counts as reached.
  *
  * Loaded as a plain script in the browser (window.CrawlLogic) and as a
@@ -72,11 +73,61 @@
       return {
         name: String(entry.name || "").trim(),
         match: String(entry.match || "").trim(),
-        instagram: String(entry.instagram || "").replace(/^@/, "").trim()
+        instagram: String(entry.instagram || "").replace(/^@/, "").trim(),
+        address: String(entry.address || "").trim(),
+        hours: String(entry.hours || "").trim(),
+        sells: String(entry.sells || "").trim(),
+        phone: String(entry.phone || "").trim(),
+        lat: entry.lat,
+        lng: entry.lng
       };
     }
     var raw = entry == null ? "" : String(entry).trim();
-    return { name: raw, match: "", instagram: "" };
+    return {
+      name: raw, match: "", instagram: "",
+      address: "", hours: "", sells: "", phone: "",
+      lat: null, lng: null
+    };
+  }
+
+  /* A blank lat would become 0, which is a real number and the wrong ocean. */
+  function hasOwnPin(bits) {
+    if (!bits || bits.lat == null || bits.lng == null || bits.lat === "" || bits.lng === "") return false;
+    return isFinite(Number(bits.lat)) && isFinite(Number(bits.lng));
+  }
+
+  function fillBlanks(found, bits) {
+    var fields = ["address", "hours", "sells", "phone"];
+    var i;
+    for (i = 0; i < fields.length; i++) {
+      var k = fields[i];
+      if (!bits[k]) continue;
+      if (found[k] == null || String(found[k]).trim() === "") found[k] = bits[k];
+    }
+  }
+
+  /* Crawl-only stop. It is not written to the everyday stand feed.
+     Coordinates are required; an address alone is not enough to invent a pin. */
+  function standFromEntry(bits) {
+    if (!hasOwnPin(bits)) return null;
+    var ig = bits.instagram
+      ? "https://www.instagram.com/" + bits.instagram.replace(/^@/, "").replace(/\/+$/, "") + "/"
+      : "";
+    var s = saneStand({
+      name: bits.name || bits.match,
+      address: bits.address,
+      hours: bits.hours,
+      sells: bits.sells,
+      phone: bits.phone,
+      lat: Number(bits.lat),
+      lng: Number(bits.lng),
+      instagram: ig
+    });
+    if (!s.name) return null;
+    if (bits.name) s.crawlName = bits.name;
+    if (bits.instagram) s.crawlInstagram = bits.instagram;
+    s.crawlOnly = true;
+    return s;
   }
 
   function igHandle(value) {
@@ -127,7 +178,9 @@
         for (j = 0; j < labels.length; j++) {
           if (textHit(labels[j], s)) { found = s; break; }
         }
-        if (!found && bits.instagram) {
+        /* A stop that brings its own pin must not attach to a different
+           stand just because they share an Instagram account. */
+        if (!found && bits.instagram && !hasOwnPin(bits)) {
           var wantHandle = igHandle(bits.instagram);
           var handles = standHandles(s);
           for (j = 0; j < handles.length; j++) {
@@ -136,11 +189,14 @@
         }
       }
       if (!found) {
-        missing.push(bits.instagram ? { name: bits.name, instagram: bits.instagram } : bits.name);
+        var made = standFromEntry(bits);
+        if (made && located(made)) matched.push(made);
+        else missing.push(bits.instagram ? { name: bits.name, instagram: bits.instagram } : (bits.name || bits.match));
       } else {
         used[standKey(found)] = 1;
         if (bits.name) found.crawlName = bits.name;
         if (bits.instagram) found.crawlInstagram = bits.instagram;
+        fillBlanks(found, bits);
         matched.push(found);
       }
     });

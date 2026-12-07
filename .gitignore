@@ -1,0 +1,4 @@
+# Local-only full crawl lineup, for previewing without the Netlify env var.
+# The deployed list is CRAWL2026_LINEUP. Do not commit this file.
+data/crawl2026-lineup.local.json
+.netlify

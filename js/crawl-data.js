@@ -2,7 +2,11 @@
  *
  * The stand list is the same source js/map.js uses: the live feed first,
  * data/stands.json only if that feed is empty or unreachable. Who is ON the
- * crawl is data/crawl2026.json — edit that file, not this one.
+ * crawl is data/crawl2026.json, unless the private lineup is available.
+ * That lineup is the Netlify env var CRAWL2026_LINEUP, served by
+ * /.netlify/functions/crawl-lineup. The public page does not ask for it
+ * while showStands is false. The private preview does. A gitignored
+ * data/crawl2026-lineup.local.json is the same list on a laptop.
  *
  * Keep LIVE and FALLBACK in step with js/map.js. This page must not grow a
  * third copy of the farmstand list.
@@ -11,6 +15,8 @@
   var LIVE = "https://farmhousegetawaysapp.netlify.app/.netlify/functions/stands";
   var FALLBACK = "/data/stands.json";
   var CONFIG = "/data/crawl2026.json";
+  /* Same unlisted path token already in netlify.toml. Not a credential. */
+  var PREVIEW_KEY = "h4k9mq2x";
 
   function fetchJSON(url, ms) {
     var ctrl = typeof AbortController === "function" ? new AbortController() : null;
@@ -36,27 +42,54 @@
     });
   }
 
+  function takeLineup(d) {
+    if (Array.isArray(d) && d.length) return d;
+    if (d && Array.isArray(d.participants) && d.participants.length) return d.participants;
+    return null;
+  }
+
+  /* Names that are not in the public repo. Only the preview, and the public
+     page once showStands is true, ask for this. */
+  function loadPrivateLineup(allow) {
+    if (!allow) return Promise.resolve(null);
+    return fetchJSON("/.netlify/functions/crawl-lineup?k=" + PREVIEW_KEY, 8000).then(takeLineup, function () {
+      return null;
+    }).then(function (list) {
+      if (list) return list;
+      return fetchJSON("/data/crawl2026-lineup.local.json", 4000).then(takeLineup, function () {
+        return null;
+      });
+    });
+  }
+
   function loadCrawl() {
     return Promise.all([fetchJSON(CONFIG, 8000), loadStands()]).then(function (pair) {
       var config = pair[0] || {};
       var feed = pair[1];
       var logic = root.CrawlLogic;
-      var result = logic.matchParticipants(feed.stands, config.participants || []);
-      logic.applyHideHours(result.matched, config.hideHours);
-      return {
-        placeholder: config.placeholder !== false,
-        date: config.date || "",
-        time: config.time || "",
-        start: config.start || "",
-        prizes: config.prizes || "",
-        firstStop: config.firstStop || "",
-        showStands: config.showStands === true,
-        participantCount: (config.participants || []).length,
-        source: feed.source,
-        matched: logic.pinFirst(result.matched, config.firstStop),
-        route: logic.routeFromFirst(result.matched, config.firstStop),
-        missing: result.missing
-      };
+      var preview = logic.previewBase && logic.previewBase();
+      var allowPrivate = config.showStands === true || !!preview;
+      return loadPrivateLineup(allowPrivate).then(function (privateList) {
+        var participants = privateList || config.participants || [];
+        var result = logic.matchParticipants(feed.stands, participants);
+        logic.applyHideHours(result.matched, config.hideHours);
+        var count = config.participantCount;
+        if (typeof count !== "number" || !isFinite(count)) count = participants.length;
+        return {
+          placeholder: config.placeholder !== false,
+          date: config.date || "",
+          time: config.time || "",
+          start: config.start || "",
+          prizes: config.prizes || "",
+          firstStop: config.firstStop || "",
+          showStands: config.showStands === true,
+          participantCount: count,
+          source: feed.source,
+          matched: logic.pinFirst(result.matched, config.firstStop),
+          route: logic.routeFromFirst(result.matched, config.firstStop),
+          missing: result.missing
+        };
+      });
     });
   }
 
