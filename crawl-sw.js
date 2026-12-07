@@ -1,6 +1,6 @@
 /* Caches the crawl shell so the page reopens quickly.
    Live stand data and the rest of the site are left to the network. */
-var CACHE = "xmas-crawl-6";
+var CACHE = "xmas-crawl-7";
 var SHELL = [
   "/crawl2026/",
   "/crawl2026/map",
