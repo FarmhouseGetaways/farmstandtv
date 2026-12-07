@@ -29,7 +29,11 @@
   }
 
   function standsOpen(pack) {
-    return !!(CrawlLogic.previewBase() || (pack && pack.showStands));
+    return !!(CrawlLogic.previewBase() || CrawlLogic.standsRevealed(pack));
+  }
+
+  function tourOpen(pack) {
+    return !!(CrawlLogic.previewBase() || CrawlLogic.tourUnlocked(pack));
   }
 
   function show(pack) {
@@ -42,7 +46,7 @@
     if (soon) soon.hidden = open;
     if (!open) {
       var soonLine = document.getElementById("crawl-soon-line");
-      if (soonLine) soonLine.textContent = CrawlLogic.standCountLine(pack.participantCount);
+      if (soonLine) soonLine.textContent = CrawlLogic.standCountLine();
     }
     Array.prototype.forEach.call(document.querySelectorAll(".needs-stands"), function (el) {
       el.hidden = !open;
@@ -52,6 +56,30 @@
       Array.prototype.forEach.call(document.querySelectorAll('a[href="/crawl2026"], a[href="/crawl2026/"]'), function (a) {
         a.setAttribute("href", base + "/");
       });
+    }
+    var wrap = document.querySelector(".tour-go-wrap");
+    var link = document.getElementById("tour-link");
+    var locked = document.getElementById("tour-locked");
+    var count = document.getElementById("tour-locked-count");
+    var allowed = open && tourOpen(pack);
+    if (wrap) wrap.classList.toggle("is-locked", open && !allowed);
+    if (link) link.hidden = !!(open && !allowed);
+    if (locked) locked.hidden = !(open && !allowed);
+    if (open && !allowed && count && !count.getAttribute("data-armed")) {
+      count.setAttribute("data-armed", "1");
+      var tickLock = function () {
+        var ms = Date.parse(pack.tourOpensAt) - Date.now();
+        if (!isFinite(ms) || ms <= 0) { count.textContent = ""; return; }
+        var hours = Math.floor(ms / 3600000);
+        var days = Math.floor(hours / 24);
+        count.textContent = days >= 1
+          ? "Opens in " + days + (days === 1 ? " day." : " days.")
+          : hours >= 1
+            ? "Opens in " + hours + (hours === 1 ? " hour." : " hours.")
+            : "Opens in " + Math.max(1, Math.ceil(ms / 60000)) + " minutes.";
+      };
+      tickLock();
+      setInterval(tickLock, 60000);
     }
     if (open) {
       document.body.classList.add("has-tour-go");
@@ -71,8 +99,7 @@
       }
       var lede = document.getElementById("crawl-lede");
       if (lede) lede.textContent = "The Ramona Farm Stand Christmas Crawl is Saturday and Sunday, December 19 and 20, from 9 AM to 5 PM. Visit Ramona’s participating farm stands, all decorated for the holidays and stocked with local goodies. The tour starts at Mini Barn Market.";
-      var tour = document.getElementById("tour-link");
-      if (tour) tour.href = (base || "/crawl2026") + "/map/?start=1";
+      if (link && allowed) link.href = (base || "/crawl2026") + "/map/?start=1";
     }
 
     if (!pack.placeholder) {

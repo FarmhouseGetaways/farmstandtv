@@ -269,6 +269,21 @@
   max-width: 40rem;
   margin-inline: auto;
 }
+.hq-badge { margin: .85rem auto 0; max-width: 26rem; }
+.hq-badge a {
+  display: block;
+  padding: .7rem .95rem;
+  border-radius: 999px;
+  background: #E4C56A;
+  color: #1A1408;
+  text-decoration: none;
+  font-weight: 700;
+  font-size: .98rem;
+  line-height: 1.35;
+  text-align: center;
+  box-shadow: 0 0 0 4px rgba(228, 197, 106, .28), 0 10px 24px rgba(0, 0, 0, .28);
+}
+.hq-badge a:hover { background: #fff; color: #1A1408; }
 
 .date-show { margin: 1.8rem auto 0; max-width: 28rem; }
 .date-kicker {
@@ -826,6 +841,25 @@
   box-shadow: 0 0 0 5px rgba(228, 197, 106, .28), 0 14px 30px rgba(0, 0, 0, .28);
 }
 .tour-go:hover { background: #fff; color: #1A1408; }
+.tour-locked { display: none; margin: 0; text-align: center; }
+.tour-locked[hidden],
+.tour-go[hidden] { display: none !important; }
+.tour-go-wrap.is-locked .tour-go,
+.tour-go-wrap.is-locked .tour-go-note { display: none; }
+.tour-go-wrap.is-locked .tour-locked {
+  display: block;
+  color: #F6E2A4;
+  font-weight: 700;
+  font-size: 1.05rem;
+  line-height: 1.3;
+}
+.tour-locked-count {
+  display: block;
+  margin-top: .2rem;
+  color: #F7F4EA;
+  font-weight: 500;
+  font-size: .95rem;
+}
 @media (max-width: 46rem) {
   .tour-go-wrap {
     position: fixed;
@@ -1180,6 +1214,7 @@ html.is-reordering body {
 .leaflet-div-icon.pin-wrap,
 .leaflet-div-icon.you-wrap { background: transparent; border: 0; }
 .pin {
+  position: relative;
   display: grid;
   place-items: center;
   width: 30px; height: 30px;
@@ -1189,6 +1224,33 @@ html.is-reordering body {
   font-weight: 700;
   font-size: .78rem;
   box-shadow: 0 2px 6px rgba(0, 0, 0, .35);
+}
+.pin .hq-tag {
+  position: absolute;
+  left: 50%;
+  bottom: -11px;
+  transform: translateX(-50%);
+  background: #E4C56A;
+  color: #1A1408;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  line-height: 1.2;
+  padding: 1px 3px;
+  border-radius: 999px;
+}
+.hq-chip {
+  display: inline-block;
+  margin-left: .35rem;
+  padding: .08rem .38rem;
+  border-radius: 999px;
+  background: #7E1E2E;
+  color: #F6E2A4;
+  font-family: var(--body);
+  font-size: .62rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+  vertical-align: 2px;
 }
 .pin-rest { background: #F7F4EA; color: #8E2432; }
 .pin-next {
@@ -1667,6 +1729,16 @@ body.crawl .install-tip { padding-top: calc(.65rem + env(safe-area-inset-top)); 
 }
 @media (prefers-reduced-motion: reduce) {
   body.crawl-tour.tour-can-start #btn-start { animation: none; }
+}
+body.crawl-tour.tour-is-locked #btn-start {
+  background: #4E1824;
+  color: #F6E2A4;
+  letter-spacing: .02em;
+  text-transform: none;
+  font-size: .98rem;
+  animation: none;
+  cursor: default;
+  box-shadow: none;
 }
 
 /* A pin tap on the phone map. The card is fixed to the screen, above

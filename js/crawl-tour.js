@@ -43,6 +43,8 @@
     }
   };
 
+  var tourAllowed = false;
+
   var state = {
     original: [],
     stands: [],
@@ -66,7 +68,8 @@
     lastFetchAt: 0,
     routedKey: "",
     celebrating: false,
-    waitTimer: null
+    waitTimer: null,
+    firstStop: ""
   };
 
   var routeLayers = [];
@@ -270,10 +273,15 @@
     });
   }
 
-  function pinIcon(n, kind) {
+  function isHq(s) {
+    return CrawlLogic.isFirstStop(s, state.firstStop || "mini-barn-market");
+  }
+
+  function pinIcon(n, kind, hq) {
+    var tag = hq ? '<b class="hq-tag">HQ</b>' : "";
     var html = kind === "visited"
-      ? '<span class="pin pin-ornament"></span>'
-      : '<span class="pin pin-' + kind + '">' + n + "</span>";
+      ? '<span class="pin pin-ornament">' + tag + "</span>"
+      : '<span class="pin pin-' + kind + '">' + n + tag + "</span>";
     return L.divIcon({
       className: "pin-wrap",
       html: html,
@@ -298,7 +306,8 @@
   }
 
   function popupHtml(s) {
-    var bits = ['<div class="pop"><h3>' + esc(shown(s)) + "</h3>"];
+    var bits = ['<div class="pop"><h3>' + esc(shown(s)) +
+      (isHq(s) ? ' <span class="hq-chip">HQ</span>' : "") + "</h3>"];
     if (s.sells) bits.push('<p class="pop-sells">' + esc(s.sells) + "</p>");
     if (s.hours) bits.push('<p class="pop-hours">' + esc(s.hours) + "</p>");
     if (s.address) bits.push('<p class="pop-addr">' + esc(s.address) + "</p>");
@@ -349,7 +358,7 @@
       s._marker = null;
       if (!CrawlLogic.located(s)) return;
       var kind = isVis(s) ? "visited" : (next && keyOf(next) === keyOf(s) ? "next" : "rest");
-      var marker = L.marker([s.lat, s.lng], { icon: pinIcon(i + 1, kind), title: shown(s), zIndexOffset: kind === "next" ? 400 : 0 });
+      var marker = L.marker([s.lat, s.lng], { icon: pinIcon(i + 1, kind, isHq(s)), title: shown(s), zIndexOffset: kind === "next" ? 400 : 0 });
       if (onPhone) {
         marker.on("click", function () { showPinCard(s); });
       } else {
@@ -668,7 +677,7 @@
   }
 
   function startWatch() {
-    if (complete()) return;
+    if (!tourAllowed || complete()) return;
     state.active = true;
     save();
     requestWake();
@@ -744,7 +753,7 @@
 
   function stamp(stand) {
     var key = keyOf(stand);
-    if (!stand || state.visited[key] || state.celebrating) return;
+    if (!tourAllowed || !stand || state.visited[key] || state.celebrating) return;
     state.visited[key] = true;
     state.celebrating = true;
     normalize();
@@ -987,12 +996,20 @@
     show(el.skip, !!(state.active && next));
     show(el.note, false);
 
-    show(el.start, !state.active && !done);
-    if (el.start) el.start.textContent = nVis > 0 ? "Resume the tour" : "Start the tour";
+    var locked = !tourAllowed && !done;
+    show(el.start, (!state.active && !done) || locked);
+    if (el.start) {
+      el.start.disabled = locked;
+      el.start.textContent = locked
+        ? "The tour opens Saturday at 7 AM"
+        : (nVis > 0 ? "Resume the tour" : "Start the tour");
+    }
     /* Phones pin that button to the bottom edge. Drop the class once the
        tour is running, or finished, so the bar is gone and Directions,
-       Skip, and End sit in the sheet instead of under it. */
-    document.body.classList.toggle("tour-can-start", !state.active && !done);
+       Skip, and End sit in the sheet instead of under it. A locked bar
+       stays put, but it cannot start tracking. */
+    document.body.classList.toggle("tour-can-start", (!state.active && !done) || locked);
+    document.body.classList.toggle("tour-is-locked", locked);
     show(el.end, state.active && !done);
     if (el.orderBtn) show(el.orderBtn, !done && unvisited().length > 1);
 
@@ -1019,6 +1036,7 @@
         return '<li class="' + cls + '" tabindex="0" data-key="' + esc(key) + '" data-visited="' + (vis || skipped ? "1" : "0") + '" aria-label="' + esc(label) + '">' +
           '<span class="ord-num">' + (i + 1) + "</span>" +
           '<span class="ord-text"><span class="ord-name">' + esc(shown(s)) +
+            (isHq(s) ? ' <span class="hq-chip">HQ</span>' : "") +
             (s.ours ? ' <span class="fsrow-ours">Ours</span>' : "") + "</span>" +
             (s.address ? '<span class="ord-addr">' + esc(s.address) + "</span>" : "") +
           "</span>" + side + handle + "</li>";
@@ -1340,7 +1358,8 @@
     state.skipped = {};
     var raw = loadSaved();
     ((raw && raw.skipped) || []).forEach(function (k) { state.skipped[String(k)] = true; });
-    state.active = !!(saved.started && !complete());
+    state.firstStop = pack.firstStop || "mini-barn-market";
+    state.active = !!(tourAllowed && saved.started && !complete());
     if (!state.placeholder) {
       Array.prototype.forEach.call(document.querySelectorAll("[data-ph]"), function (node) {
         if (node.parentNode) node.parentNode.removeChild(node);
@@ -1361,7 +1380,7 @@
     maybeAutoResume();
     /* ?start=1 comes from the big button. Begin at once so they are not
        asked to tap Start a second time. */
-    if (/[?&]start=1(?:&|$)/.test(location.search)) {
+    if (tourAllowed && /[?&]start=1(?:&|$)/.test(location.search)) {
       if (!complete()) startWatch();
       try { history.replaceState(null, "", location.pathname + location.hash); } catch (e) { /* keep the query */ }
     }
@@ -1377,7 +1396,9 @@
   if (el.progress) el.progress.textContent = "Loading…";
   CrawlData.loadCrawl().then(function (pack) {
     var base = CrawlLogic.previewBase();
-    if (!base && !(pack && pack.showStands)) {
+    var revealed = !!(base || CrawlLogic.standsRevealed(pack));
+    tourAllowed = !!(base || CrawlLogic.tourUnlocked(pack));
+    if (!revealed) {
       location.replace("/crawl2026");
       return;
     }

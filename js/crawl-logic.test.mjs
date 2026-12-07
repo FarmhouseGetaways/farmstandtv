@@ -105,10 +105,22 @@ test("the crawl lineup matches stands we already have an address for", function 
   assert.equal(config.participants.length, 14);
   assert.equal(config.firstStop, "mini-barn-market");
   assert.equal(config.showStands, false);
+  assert.equal(config.revealAt, "2026-12-18T07:00:00-08:00");
+  assert.equal(config.tourOpensAt, "2026-12-19T07:00:00-08:00");
+  var beforeReveal = Date.parse("2026-12-18T06:59:00-08:00");
+  var atReveal = Date.parse("2026-12-18T07:00:00-08:00");
+  var beforeTour = Date.parse("2026-12-19T06:59:00-08:00");
+  var atTour = Date.parse("2026-12-19T07:00:00-08:00");
+  assert.equal(L.standsRevealed(config, beforeReveal), false);
+  assert.equal(L.standsRevealed(config, atReveal), true);
+  assert.equal(L.tourUnlocked(config, beforeTour), false);
+  assert.equal(L.tourUnlocked(config, atTour), true);
+  assert.equal(L.standsRevealed({ showStands: true, revealAt: config.revealAt }, beforeReveal), true);
+  assert.equal(L.gateOpen("nope", atTour), false);
   assert.equal(L.standCountLine(config.participants.length),
-    "There are currently " + config.participants.length + " stands participating, with more joining every week. The full list of stands will be revealed the morning of Saturday, December 19.");
+    "The full list of stands will be revealed the morning of Friday, December 18.");
   assert.equal(L.standCountLine(1),
-    "There is currently 1 stand participating. The full list of stands will be revealed the morning of Saturday, December 19.");
+    "The full list of stands will be revealed the morning of Friday, December 18.");
   var extra = [
     { name: "The Coop", lat: 33.0106976, lng: -116.87, instagram: "https://www.instagram.com/Instathe_coop_farm_stand/" },
     { name: "Magnolia Ln Market", lat: 33.0516902, lng: -116.86 },

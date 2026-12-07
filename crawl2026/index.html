@@ -27,7 +27,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/images/crawl/crawl-2026-favicon-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="/images/crawl/crawl-2026-icon-192.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/images/crawl/crawl-2026-apple-touch-icon.png">
-<!-- Launch day: set start_url in /crawl2026/manifest.webmanifest to /crawl2026 when showStands is true. -->
+<!-- The list opens at revealAt and the tour at tourOpensAt in data/crawl2026.json. The installed icon still opens the preview until start_url here is changed to /crawl2026. -->
 <link rel="manifest" href="/crawl2026/manifest.webmanifest">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -38,7 +38,7 @@
 if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElement.className+=' js';
 </script>
 <link rel="stylesheet" href="/css/site.css?v=20261127b">
-<link rel="stylesheet" href="/css/crawl.css?v=20261206c">
+<link rel="stylesheet" href="/css/crawl.css?v=20261207a">
 <script src="/js/scroll-progress.js" defer></script>
 </head>
 <body class="crawl">
@@ -75,6 +75,7 @@ if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)document.docum
           <img src="/images/crawl/crawl-2026-logo-512.png" srcset="/images/crawl/crawl-2026-logo-512.png 512w, /images/crawl/crawl-2026-logo-1024.png 1024w" sizes="(max-width: 46rem) 92vw, 640px" width="1024" height="1024" alt="Ramona Farm Stand Christmas Crawl 2026">
         </picture>
       </h1>
+      <p class="hq-badge"><a href="https://www.google.com/maps/dir/?api=1&amp;destination=17111%20Whirlwind%20Ln%2C%20Ramona%2C%20CA%2092065" target="_blank" rel="noopener">Crawl HQ: Mini Barn Market, 17111 Whirlwind Ln, Ramona</a></p>
       <p class="lede" id="crawl-lede">The Ramona Farm Stand Christmas Crawl is Saturday and Sunday, December 19 and 20, from 9 AM to 5 PM. Visit Ramona’s participating farm stands, all decorated for the holidays and stocked with local goodies. The list of stands is coming soon.</p>
       <div class="date-show">
         <p class="date-kicker">Saturday &amp; Sunday</p>
@@ -116,9 +117,9 @@ if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)document.docum
           <div class="how-body">
             <p class="how-title">
               <svg class="how-ico" viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M16 3l2.2 6.2L24.6 10l-4.8 3.8L21.4 20 16 16.6 10.6 20l1.6-6.2L7.4 10l6.4-.8z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M8 22.5h16L21 28H11z"/></svg>
-              Start at Mini Barn Market
+              Start at Crawl HQ
             </p>
-            <p class="how-line" id="how-step-1">The tour starts at Mini Barn Market by default.<br>December 19 or 20, 9 AM to 5 PM.</p>
+            <p class="how-line" id="how-step-1">Mini Barn Market is crawl headquarters and your first stop.<br>December 19 or 20, 9 AM to 5 PM.</p>
           </div>
         </li>
         <li class="how-card how-card-2 rv">
@@ -126,9 +127,9 @@ if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)document.docum
           <div class="how-body">
             <p class="how-title">
               <svg class="how-ico" viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M16 4l5 6h-3v6h-4V10h-3zM11 18h10v3H11zM16 28l-5-6h3v-4h4v4h3z"/></svg>
-              Or make your own route
+              Choose your own order
             </p>
-            <p class="how-line">Drag the stops into any order you like.</p>
+            <p class="how-line">On the other side of town? Drag the stops into any order you like.</p>
           </div>
         </li>
         <li class="how-card how-card-3 rv">
@@ -155,6 +156,10 @@ if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)document.docum
       <div class="tour-go-wrap needs-stands" hidden>
         <p class="tour-go-note">The tour starts at Mini Barn Market.</p>
         <a class="tour-go" id="tour-link" href="#start">Start the tour</a>
+        <p class="tour-locked" id="tour-locked" hidden>
+          <span id="tour-locked-line">The tour opens Saturday at 7 AM.</span>
+          <span class="tour-locked-count" id="tour-locked-count"></span>
+        </p>
       </div>
     </div>
   </section>
@@ -163,7 +168,7 @@ if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)document.docum
     <div class="wrap centered rv">
       <span class="kicker">The stands</span>
       <h2 class="display">Coming <em class="lit">soon.</em></h2>
-      <p class="lede" id="crawl-soon-line">The full list of stands will be revealed the morning of Saturday, December 19.</p>
+      <p class="lede" id="crawl-soon-line">The full list of stands will be revealed the morning of Friday, December 18.</p>
     </div>
   </section>
 
