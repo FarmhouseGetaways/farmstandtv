@@ -102,12 +102,12 @@ test("the crawl lineup matches stands we already have an address for", function 
   assert.match(config.date, /December 19 and 20/);
   assert.match(config.time, /9 AM/);
   assert.match(config.prizes, /#RamonaFarmStandCrawl/);
-  assert.equal(config.participants.length, 13);
-  assert.equal(config.participantCount, 20);
+  assert.equal(config.participants.length, 14);
+  assert.equal(config.participantCount, 21);
   assert.equal(config.participants.some(function (p) { return p.lat != null || p.lng != null; }), false);
-  assert.equal(config.participants.filter(function (p) { return p.name === "Homestead Headquarters"; }).length, 0);
+  assert.equal(config.participants.filter(function (p) { return p.name === "Homestead Headquarters"; }).length, 1);
   assert.equal(config.participants[0].name, "Mini Barn Market");
-  assert.equal(config.participants[config.participants.length - 1].name, "Indian Iron Farms");
+  assert.equal(config.participants[config.participants.length - 1].name, "Homestead Headquarters");
   assert.equal(config.firstStop, "mini-barn-market");
   assert.equal(config.showStands, false);
   assert.equal(L.standCountLine(config.participantCount),
@@ -124,7 +124,7 @@ test("the crawl lineup matches stands we already have an address for", function 
   ];
   var found = L.matchParticipants(stands.concat(extra), config.participants);
   assert.deepEqual(found.missing, []);
-  assert.equal(found.matched.length, 13);
+  assert.equal(found.matched.length, 14);
   found.matched.forEach(function (s) { assert.equal(L.located(s), true); });
   assert.equal(found.matched[1].crawlName, "The Coop Farm Stand");
   assert.equal(found.matched[1].name, "The Coop");
@@ -135,7 +135,7 @@ test("the crawl lineup matches stands we already have an address for", function 
   assert.equal(pinned[1].name, shuffled[0].name);
   var route = L.routeFromFirst(shuffled, "mini-barn-market");
   assert.equal(route[0].name, "Mini Barn Market");
-  assert.equal(route.length, 13);
+  assert.equal(route.length, 14);
   assert.equal(route.filter(function (s) { return s.name === "Mini Barn Market"; }).length, 1);
   assert.ok(config.hideHours.indexOf("mini-barn-market") !== -1);
   var barn = found.matched.filter(function (s) { return s.name === "Mini Barn Market"; })[0];
