@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import handler from "./crawl-lineup.mjs";
-import config from "../../data/crawl2026.json" with { type: "json" };
+import handler from "../crawl-lineup.mjs";
+import config from "../../../data/crawl2026.json" with { type: "json" };
 
 const KEY = "h4k9mq2x";
 
