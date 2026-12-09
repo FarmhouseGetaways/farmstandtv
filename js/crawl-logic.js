@@ -381,12 +381,14 @@
 
   /* Public coming-soon line. No stand count while the list is still shut. */
   function standCountLine() {
-    return "The full list of stands will be revealed the morning of Friday, December 18.";
+    return "The full list of stands will be revealed Friday, December 18.";
   }
 
   /* revealAt and tourOpensAt are ISO times with the Pacific offset.
-     December is standard time, so -08:00 is 7:00 AM PT. Comparing instants
-     is the clock check. A missing or unreadable time stays shut. */
+     December is standard time, so the offset is -08:00. The tour opens
+     at 9:00 AM PT on Saturday. Comparing instants is the clock check.
+     A missing or unreadable time stays shut. Public copy names the
+     Friday list by the day only. */
   function gateOpen(iso, now) {
     var t = Date.parse(String(iso == null ? "" : iso));
     if (!isFinite(t)) return false;
