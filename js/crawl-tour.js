@@ -1001,7 +1001,7 @@
     if (el.start) {
       el.start.disabled = locked;
       el.start.textContent = locked
-        ? "The tour opens Saturday at 7 AM"
+        ? "The tour opens Saturday at 9 AM."
         : (nVis > 0 ? "Resume the tour" : "Start the tour");
     }
     /* Phones pin that button to the bottom edge. Drop the class once the
