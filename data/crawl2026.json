@@ -14,19 +14,19 @@
   "time": "9 AM to 5 PM, both days",
   "prizes": "Snap a photo at every crawl stand you visit, tag the stand, and use #RamonaFarmStandCrawl. Every stand you post is one entry to win a holiday gift basket full of goodies from the crawl stands.",
   "participants": [
-    { "name": "Mini Barn Market", "instagram": "minibarnmarket" },
+    { "name": "Mini Barn Market", "instagram": "minibarnmarket", "logo": "/images/stands/mini-barn-market.webp" },
     { "name": "The Coop Farm Stand", "match": "The Coop", "instagram": "the_coop_farm_stand_" },
     { "name": "Magnolia Lane Market", "match": "Magnolia Ln Market", "instagram": "magnolialanefarmstand" },
     { "name": "Wild Hearts Bakery", "instagram": "wild_hearts_bakery" },
     { "name": "Amor Mi Vida Farm", "instagram": "amormividafarm" },
-    { "name": "Rad Living Ranch", "instagram": "radlivingranch" },
+    { "name": "Rad Living Ranch", "instagram": "radlivingranch", "logo": "/images/stands/rad-living-ranch.webp" },
     { "name": "California Farm Life", "instagram": "california.farm.life" },
     { "name": "Sophia's Sweet & Savory Kitchen", "instagram": "sophiassweetsavorykitchen" },
     { "name": "The Corner Coop and Bakery", "match": "The Corner Coop & Bakery", "instagram": "thecornercoopandbakery" },
     { "name": "Happy Homestead", "match": "Happy Homestead Farmstand", "instagram": "happy.homestead.ramona.ca" },
     { "name": "Olive & Oak Bakery", "instagram": "oliveandoakbakery" },
-    { "name": "Meyers Homestead", "instagram": "meyers_homestead" },
-    { "name": "Indian Iron Farms", "instagram": "indianironfarms" },
-    { "name": "Homestead Headquarters", "instagram": "ramona_refillery" }
+    { "name": "Meyers Homestead", "instagram": "meyers_homestead", "logo": "/images/stands/meyers-homestead.webp" },
+    { "name": "Indian Iron Farms", "instagram": "indianironfarms", "logo": "/images/stands/indian-iron-farms.webp" },
+    { "name": "Homestead Headquarters", "instagram": "ramona_refillery", "logo": "/images/stands/homestead-headquarters.webp" }
   ]
 }

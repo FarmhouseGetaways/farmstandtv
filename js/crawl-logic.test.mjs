@@ -135,6 +135,10 @@ test("the crawl lineup matches stands we already have an address for", function 
   found.matched.forEach(function (s) { assert.equal(L.located(s), true); });
   assert.equal(found.matched[1].crawlName, "The Coop Farm Stand");
   assert.equal(found.matched[1].name, "The Coop");
+  var barnLogo = found.matched.filter(function (s) { return s.name === "Mini Barn Market"; })[0];
+  assert.equal(barnLogo.logo, "/images/stands/mini-barn-market.webp");
+  var meyers = found.matched.filter(function (s) { return s.name === "Meyers Homestead"; })[0];
+  assert.equal(meyers.logo, "/images/stands/meyers-homestead.webp");
   assert.equal(found.matched[2].name, "Magnolia Ln Market");
   var shuffled = found.matched.slice().reverse();
   var pinned = L.pinFirst(shuffled, "mini-barn-market");
@@ -584,6 +588,22 @@ test("a directory logo is used in the stamp, and a stand without one falls back 
   assert.match(withLogo, /MINI BARN MARKET/);
   assert.match(withLogo, /CHRISTMAS CRAWL 2026/);
   assert.match(withLogo, /logo-fill\.png/);
+  assert.match(withLogo, /fill="#F7F4EA"/);
+  var carried = L.matchParticipants(
+    [{ name: "Mini Barn Market" }],
+    [{ name: "Mini Barn Market", logo: "/images/stands/mini-barn-market.webp" }]
+  );
+  assert.equal(carried.matched[0].logo, "/images/stands/mini-barn-market.webp");
+  var kept = L.matchParticipants(
+    [{ name: "Mini Barn Market", logo: "/images/stands/keep.webp" }],
+    [{ name: "Mini Barn Market", logo: "/images/stands/other.webp" }]
+  );
+  assert.equal(kept.matched[0].logo, "/images/stands/keep.webp");
+  var bad = L.matchParticipants(
+    [{ name: "Mini Barn Market" }],
+    [{ name: "Mini Barn Market", logo: "javascript:alert(1)" }]
+  );
+  assert.equal(bad.matched[0].logo, undefined);
   assert.equal(withLogo.indexOf("self-guided"), -1);
   assert.equal(/\d+ stands/.test(withLogo), false);
 
