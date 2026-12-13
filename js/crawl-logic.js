@@ -141,6 +141,9 @@
         used[standKey(found)] = 1;
         if (bits.name) found.crawlName = bits.name;
         if (bits.instagram) found.crawlInstagram = bits.instagram;
+        /* stampName is only the ink inside the stamp. The list keeps crawlName. */
+        var stampName = (entry && typeof entry === "object") ? String(entry.stampName || "").trim() : "";
+        if (stampName && stampName.length <= 80) found.stampName = stampName;
         /* The live directory does not carry logos. A logo on the crawl
            entry fills that in, and never replaces one the directory already has. */
         var fromEntry = (entry && typeof entry === "object") ? logoUrl(entry.logo) : "";
@@ -597,6 +600,44 @@
     return p;
   }
 
+  function scoreLines(lines) {
+    var longest = 0;
+    var shortest = Infinity;
+    var p = 0;
+    lines.forEach(function (line) {
+      if (line.length > longest) longest = line.length;
+      if (line.length < shortest) shortest = line.length;
+      if (/^&/.test(line) || /&$/.test(line)) p += 40;
+      if (line.length > 18) p += 60;
+      else if (line.length >= 15) p += 28;
+    });
+    p += longest * 3;
+    p += longest - shortest;
+    p += (lines.length - 1) * 18;
+    return p;
+  }
+
+  function lineChoices(words) {
+    var out = [];
+    var n = words.length;
+    var i, j;
+    for (i = 1; i < n; i++) {
+      out.push([words.slice(0, i).join(" "), words.slice(i).join(" ")]);
+    }
+    if (n >= 3) {
+      for (i = 1; i < n - 1; i++) {
+        for (j = i + 1; j < n; j++) {
+          out.push([
+            words.slice(0, i).join(" "),
+            words.slice(i, j).join(" "),
+            words.slice(j).join(" ")
+          ]);
+        }
+      }
+    }
+    return out;
+  }
+
   function nameLines(name) {
     var words = String(name || "").trim().split(/\s+/).filter(Boolean);
     if (!words.length) return ["Stamped"];
@@ -612,16 +653,23 @@
       }
       if (bestP < 20) return [words.slice(0, best).join(" "), words.slice(best).join(" ")];
     }
-    var lines = [];
-    var cur = "";
-    words.forEach(function (w) {
-      var next = cur ? cur + " " + w : w;
-      if (cur && next.length > 14) { lines.push(cur); cur = w; }
-      else cur = next;
+    var choices = lineChoices(words);
+    var pick = choices[0];
+    var pickScore = Infinity;
+    choices.forEach(function (lines) {
+      var s = scoreLines(lines);
+      if (s < pickScore) { pickScore = s; pick = lines; }
     });
-    if (cur) lines.push(cur);
-    if (lines.length > 3) lines = [lines[0], lines[1], lines.slice(2).join(" ")];
-    return lines;
+    return pick || [full];
+  }
+
+  function nameSize(lines) {
+    var longest = 0;
+    lines.forEach(function (line) { if (line.length > longest) longest = line.length; });
+    var size = lines.length > 2 ? 15 : (lines.length > 1 ? 18 : 22);
+    if (longest > 14) size = Math.min(size, 16);
+    if (longest >= 16) size = Math.min(size, 14);
+    return size;
   }
 
   function rimSize(text) {
@@ -646,7 +694,7 @@
   function stampMarkup(stand, opts) {
     opts = opts || {};
     var id = String(opts.id || "s").replace(/[^a-z0-9]/gi, "") || "s";
-    var name = String((stand && (stand.crawlName || stand.name)) || "").trim() || "This stop";
+    var name = String((stand && (stand.stampName || stand.crawlName || stand.name)) || "").trim() || "This stop";
     var logo = opts.forceName ? "" : standLogo(stand);
     var mini = !!opts.mini;
     var seed = inkSeed(name);
@@ -714,8 +762,8 @@
         escHtml(stampInitials(name)) + "</text>";
     } else {
       var lines = nameLines(name);
-      var size = lines.length > 2 ? 15 : (lines.length > 1 ? 18 : 22);
-      var gap = size + 2;
+      var size = nameSize(lines);
+      var gap = size + 3;
       var startY = 104 - ((lines.length - 1) * gap) / 2;
       core = lines.map(function (line, n) {
         return '<text x="100" y="' + (startY + n * gap).toFixed(1) +
