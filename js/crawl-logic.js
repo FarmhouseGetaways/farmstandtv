@@ -566,6 +566,119 @@
       (cap ? '<p class="start-from">' + escHtml(cap) + "</p>" : "");
   }
 
+  /* Before the tour starts, the line names where that route begins.
+     Once it is underway, name the next stop instead. "Starting at" is
+     the route, not a sign that tracking is still waiting to begin. */
+  function tourProgressLine(info) {
+    info = info || {};
+    if (info.done) return "You’ve visited every stand.";
+    if (info.active || info.visited) {
+      var nextName = String(info.nextName || "").trim();
+      return nextName ? "Next stop, " + nextName : "";
+    }
+    if (info.custom) return "Your order";
+    var startName = String(info.startName || "").trim();
+    return startName ? "Starting at " + startName : "";
+  }
+
+  /* Reload keeps an in-progress tour. West/East only replaces the order
+     when the person has not dragged. Stamps and started stay. There is
+     no expiry on this save. */
+  function resumeTour(saved, west, east) {
+    var choice = orderForVisit(saved, west, east);
+    var rec = reconcile(saved, choice.order);
+    return {
+      start: choice.start,
+      custom: choice.custom,
+      order: choice.order,
+      visited: rec.visited,
+      started: !!(saved && saved.started)
+    };
+  }
+
+  /* iPhone Safari stops delivering watchPosition updates after a timeout
+     or a long screen sleep, and it does not start that watch again.
+     maximumAge 0 asks for a brand-new fix, so a phone sitting still at
+     a stand runs out the timeout and the dot freezes. These helpers say
+     when to start the watch again. They do not clear the tour. */
+  var GEO_BACKOFF_MS = [1000, 2000, 5000, 10000, 15000];
+  var GEO_WATCHDOG_MS = 20000;
+  var GEO_PAUSED_MS = 60000;
+
+  function geoBackoffMs(attempt) {
+    var i = (attempt || 1) - 1;
+    if (i < 0) i = 0;
+    if (i >= GEO_BACKOFF_MS.length) i = GEO_BACKOFF_MS.length - 1;
+    return GEO_BACKOFF_MS[i];
+  }
+
+  function geoWatchOptions() {
+    return { enableHighAccuracy: true, maximumAge: 0, timeout: 60000 };
+  }
+
+  function createGeoKeeper() {
+    var attempt = 0;
+    var lastFixAt = null;
+    var waitingSince = null;
+    var lastRestartAt = null;
+    var denied = false;
+
+    function silence(now) {
+      var since = lastFixAt != null ? lastFixAt : waitingSince;
+      if (since == null) return 0;
+      return now - since;
+    }
+
+    function banner(now, active) {
+      if (!active) return "";
+      if (denied) return "denied";
+      if (silence(now) >= GEO_PAUSED_MS) return "paused";
+      return "";
+    }
+
+    return {
+      denied: function () { return denied; },
+      allow: function () {
+        denied = false;
+        attempt = 0;
+      },
+      noteArmed: function (now) {
+        if (lastFixAt == null && waitingSince == null) waitingSince = now;
+        lastRestartAt = now;
+      },
+      noteFix: function (now) {
+        lastFixAt = now;
+        waitingSince = null;
+        lastRestartAt = now;
+        attempt = 0;
+        denied = false;
+      },
+      noteError: function (code) {
+        if (code === 1) {
+          denied = true;
+          return { retry: false, denied: true, wait: 0 };
+        }
+        attempt += 1;
+        return { retry: true, denied: false, wait: geoBackoffMs(attempt) };
+      },
+      foreground: function () {
+        return { restart: !denied };
+      },
+      banner: function (now, active) { return banner(now, active); },
+      tick: function (now, visible, active) {
+        var show = banner(now, active);
+        if (!active || !visible || denied) return { restart: false, banner: show };
+        var quiet = silence(now) >= GEO_WATCHDOG_MS;
+        var due = lastRestartAt == null || now - lastRestartAt >= GEO_WATCHDOG_MS;
+        if (quiet && due) {
+          lastRestartAt = now;
+          return { restart: true, banner: show };
+        }
+        return { restart: false, banner: show };
+      }
+    };
+  }
+
   return {
     ARRIVE_METERS: ARRIVE_METERS,
     ACCURACY_CUTOFF: ACCURACY_CUTOFF,
@@ -587,6 +700,11 @@
     mergeTourSave: mergeTourSave,
     startCaption: startCaption,
     startToggleHtml: startToggleHtml,
+    tourProgressLine: tourProgressLine,
+    resumeTour: resumeTour,
+    geoBackoffMs: geoBackoffMs,
+    geoWatchOptions: geoWatchOptions,
+    createGeoKeeper: createGeoKeeper,
     haversine: haversine,
     bearing: bearing,
     optimizeOrder: optimizeOrder,

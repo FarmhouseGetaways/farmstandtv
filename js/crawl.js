@@ -68,13 +68,29 @@
       { id: "east", label: "East start" }
     ];
     var canonical = (choice.start === "east" ? east : west)[0];
+    var savedTour = readTour();
+    var resumed = CrawlLogic.resumeTour(savedTour, west, east);
+    var seen = 0;
+    var upcoming = null;
+    var si;
+    for (si = 0; si < resumed.order.length; si++) {
+      if (resumed.visited[CrawlLogic.standKey(resumed.order[si])]) seen++;
+      else if (!upcoming) upcoming = resumed.order[si];
+    }
     var box = document.getElementById("start-toggle");
     if (box) {
       box.hidden = false;
       box.innerHTML = CrawlLogic.startToggleHtml(
         choices,
         choice.start,
-        CrawlLogic.startCaption(choice.custom, standLabel(canonical))
+        CrawlLogic.tourProgressLine({
+          active: !!(savedTour && savedTour.started),
+          done: resumed.order.length > 0 && seen === resumed.order.length,
+          visited: seen,
+          custom: choice.custom,
+          startName: standLabel(canonical),
+          nextName: standLabel(upcoming)
+        })
       );
     }
     if (box && !toggleBound) {

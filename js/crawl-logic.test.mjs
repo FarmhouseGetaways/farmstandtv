@@ -294,3 +294,131 @@ test("a dragged order sticks until West or East is tapped", function () {
   assert.deepEqual(names(legacy.order), ["Gamma", "Alpha", "Mini Barn Market", "Beta"]);
   assert.equal(L.TOUR_KEY, "fstv-crawl-2026-v2");
 });
+
+test("sitting still does not expire the tour, and the status leaves the start line", function () {
+  var barn = { name: "Mini Barn Market", lat: 33.0217514, lng: -116.9316667 };
+  var coop = { name: "The Coop", lat: 33.05, lng: -116.9 };
+  var west = [barn, coop];
+  var east = [coop, barn];
+  var saved = L.mergeTourSave(null, {
+    start: "west",
+    custom: false,
+    started: true,
+    order: ["name:mini barn market", "name:the coop"],
+    visited: ["name:mini barn market"],
+    skipped: []
+  });
+  assert.equal(saved.expires, undefined);
+  assert.equal(saved.ttl, undefined);
+  var halfHourLater = L.resumeTour(saved, west, east);
+  assert.equal(halfHourLater.started, true);
+  assert.equal(halfHourLater.custom, false);
+  assert.equal(halfHourLater.visited["name:mini barn market"], true);
+  assert.equal(halfHourLater.order[0].name, "Mini Barn Market");
+  assert.equal(halfHourLater.order[1].name, "The Coop");
+  assert.equal(L.shouldArrive(L.haversine(barn, barn), 20), true);
+  assert.equal(L.tourProgressLine({
+    active: false, visited: 0, startName: "Mini Barn Market"
+  }), "Starting at Mini Barn Market");
+  assert.equal(L.tourProgressLine({
+    active: true, visited: 1, nextName: "The Coop", startName: "Mini Barn Market"
+  }), "Next stop, The Coop");
+  assert.equal(L.tourProgressLine({
+    active: true, visited: 0, nextName: "Mini Barn Market", startName: "Mini Barn Market"
+  }), "Next stop, Mini Barn Market");
+});
+
+function FakeGeo() {
+  var watchers = [];
+  var nextId = 1;
+  return {
+    watchPosition: function (ok, err, opts) {
+      var id = nextId++;
+      watchers.push({ id: id, ok: ok, err: err, opts: opts });
+      return id;
+    },
+    clearWatch: function (id) {
+      watchers = watchers.filter(function (w) { return w.id !== id; });
+    },
+    fail: function (code) {
+      watchers.slice().forEach(function (w) { w.err({ code: code }); });
+    },
+    count: function () { return watchers.length; },
+    options: function () { return watchers[0] && watchers[0].opts; }
+  };
+}
+
+/* Same decisions the tour page uses, driven by a fake geolocation. */
+function driveWatch(fake, keeper) {
+  var watchId = null;
+  var gen = 0;
+  var retries = [];
+  function arm(now) {
+    gen += 1;
+    var mine = gen;
+    if (watchId != null) fake.clearWatch(watchId);
+    keeper.noteArmed(now);
+    watchId = fake.watchPosition(function () {}, function (err) {
+      if (mine !== gen) return;
+      var decision = keeper.noteError(err.code);
+      if (decision.retry) retries.push(decision.wait);
+    }, L.geoWatchOptions());
+  }
+  return {
+    arm: arm,
+    retries: retries,
+    tick: function (now, visible) {
+      var decision = keeper.tick(now, visible, true);
+      if (decision.restart) arm(now);
+      return decision;
+    }
+  };
+}
+
+test("a stalled watch restarts on a backoff and a 20s watchdog, then asks for a tap", function () {
+  var opts = L.geoWatchOptions();
+  assert.equal(opts.enableHighAccuracy, true);
+  assert.equal(opts.maximumAge, 0);
+  assert.equal(opts.timeout, 60000);
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map(L.geoBackoffMs), [1000, 2000, 5000, 10000, 15000, 15000]);
+
+  var keeper = L.createGeoKeeper();
+  var fake = FakeGeo();
+  var drive = driveWatch(fake, keeper);
+  var t0 = 1000000;
+  drive.arm(t0);
+  assert.equal(fake.count(), 1);
+  assert.equal(fake.options().timeout, 60000);
+
+  fake.fail(3);
+  fake.fail(2);
+  assert.deepEqual(drive.retries, [1000, 2000]);
+
+  var early = drive.tick(t0 + 19000, true);
+  assert.equal(early.restart, false);
+  assert.equal(early.banner, "");
+  var again = drive.tick(t0 + 20000, true);
+  assert.equal(again.restart, true);
+  assert.equal(fake.count(), 1);
+  var hidden = keeper.tick(t0 + 50000, false, true);
+  assert.equal(hidden.restart, false);
+  var paused = drive.tick(t0 + 60000, true);
+  assert.equal(paused.banner, "paused");
+  assert.equal(paused.restart, true);
+
+  keeper.noteFix(t0 + 61000);
+  var moving = keeper.tick(t0 + 62000, true, true);
+  assert.equal(moving.banner, "");
+  assert.equal(moving.restart, false);
+
+  var denied = L.createGeoKeeper();
+  var no = denied.noteError(1);
+  assert.equal(no.retry, false);
+  assert.equal(no.denied, true);
+  assert.equal(denied.foreground().restart, false);
+  var stuck = denied.tick(t0 + 30 * 60 * 1000, true, true);
+  assert.equal(stuck.restart, false);
+  assert.equal(stuck.banner, "denied");
+  denied.allow();
+  assert.equal(denied.foreground().restart, true);
+});

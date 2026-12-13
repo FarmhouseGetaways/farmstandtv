@@ -8,10 +8,16 @@
  * straight and we stay quiet about it — shoppers just tap Directions.
  * That button opens Google Maps, or Apple Maps on an iPhone or iPad.
  *
- * Order, stamps, and the West or East start are kept in localStorage
- * under fstv-crawl-2026-v2 on this phone only. A dragged order stays
- * until West start or East start is tapped, which puts that route back.
+ * Order, stamps, the West or East start, and whether the tour is
+ * running are kept in localStorage under fstv-crawl-2026-v2 on this
+ * phone only. A reload resumes that same tour and starts tracking
+ * again. A dragged order stays until West or East is tapped.
  * v1 is ignored on purpose. Nothing is sent to a server.
+ *
+ * iPhone Safari drops watchPosition after a timeout or a long screen
+ * sleep and does not resume it. While the tour is running we clear
+ * and start the watch again on those signals, and on a 20s quiet
+ * stretch. A 20s timeout used to be the whole life of the watch.
  */
 (function () {
   if (!window.CrawlLogic || !window.CrawlData) return;
@@ -44,6 +50,11 @@
   };
 
   var tourAllowed = false;
+  var geo = CrawlLogic.createGeoKeeper();
+  var watchGen = 0;
+  var retryTimer = null;
+  var watchDogTimer = null;
+  var foregroundAt = 0;
 
   var state = {
     original: [],
@@ -634,6 +645,9 @@
     updateHeading(here);
     state.user = here;
     if (state.waitTimer) { clearTimeout(state.waitTimer); state.waitTimer = null; }
+    geo.noteFix(Date.now());
+    clearRetry();
+    paintPaused("");
     if (el.status && /Finding you|Tap Directions anytime|Turn on location/.test(el.status.textContent || "")) setStatus("");
     showHere(false);
     drawUser();
@@ -649,33 +663,123 @@
     node.classList.toggle("is-off", !on);
   }
 
-  function onPosErr(err) {
-    /* A timeout between fixes is normal, and a later error must not wipe a
-       good position with a scary line. Only a hard refusal is worth saying. */
-    if (err && err.code === 1) {
-      setStatus("");
-      showHere(true);
+  function paintPaused(kind) {
+    var node = document.getElementById("loc-paused");
+    if (!node) return;
+    if (!kind) {
+      node.hidden = true;
+      node.classList.add("is-off");
       return;
     }
-    if (!state.user) {
-      setStatus("Tap Directions anytime.");
-    }
+    node.hidden = false;
+    node.classList.remove("is-off");
+    node.textContent = kind === "denied"
+      ? "Location is off. Allow it for Safari, then tap here."
+      : "Location paused, tap to resume";
   }
 
-  function armWait() {
-    if (state.waitTimer) clearTimeout(state.waitTimer);
-    state.waitTimer = setTimeout(function () {
-      if (state.active && !state.user) {
-        setStatus("");
-        showHere(true);
-      }
-    }, 12000);
+  function onPosErr(err) {
+    var code = err && err.code;
+    var decision = geo.noteError(code);
+    if (decision.denied) {
+      clearRetry();
+      stopWatchOnly();
+      setStatus("");
+      showHere(false);
+      paintPaused("denied");
+      return;
+    }
+    /* A timeout or a miss is not the end of the tour. Try again. */
+    scheduleRetry(decision.wait);
+    paintPaused(geo.banner(Date.now(), state.active));
+  }
+
+  function clearRetry() {
+    if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+  }
+
+  function scheduleRetry(wait) {
+    clearRetry();
+    retryTimer = setTimeout(function () {
+      retryTimer = null;
+      if (!state.active || geo.denied() || complete()) return;
+      armWatch();
+    }, wait);
+  }
+
+  function stopWatchOnly() {
+    watchGen += 1;
+    if (state.watchId != null && navigator.geolocation && navigator.geolocation.clearWatch) {
+      navigator.geolocation.clearWatch(state.watchId);
+    }
+    state.watchId = null;
+  }
+
+  function armWatch() {
+    if (!state.active || geo.denied() || complete()) return;
+    stopWatchOnly();
+    if (!navigator.geolocation || !navigator.geolocation.watchPosition) {
+      paintPaused(state.user ? "" : "paused");
+      return;
+    }
+    var gen = watchGen;
+    var opts = CrawlLogic.geoWatchOptions();
+    geo.noteArmed(Date.now());
+    state.watchId = navigator.geolocation.watchPosition(function (pos) {
+      if (gen !== watchGen) return;
+      onPos(pos);
+    }, function (err) {
+      if (gen !== watchGen) return;
+      onPosErr(err);
+    }, opts);
+    if (!state.user) setStatus("Finding you…");
+  }
+
+  function restartWatch() {
+    if (!state.active || geo.denied() || complete()) return;
+    clearRetry();
+    armWatch();
+    requestWake();
+  }
+
+  function tickWatch() {
+    if (!state.active || complete()) return;
+    var visible = !document.hidden && document.visibilityState !== "hidden";
+    var decision = geo.tick(Date.now(), visible, true);
+    paintPaused(decision.banner);
+    if (decision.banner && el.status && /Finding you/.test(el.status.textContent || "")) setStatus("");
+    if (decision.restart) restartWatch();
+  }
+
+  function ensureWatchdog() {
+    if (watchDogTimer) return;
+    watchDogTimer = setInterval(tickWatch, 5000);
+  }
+
+  function onForeground() {
+    if (!state.active || complete()) return;
+    var now = Date.now();
+    requestWake();
+    if (geo.denied()) {
+      paintPaused("denied");
+      return;
+    }
+    if (now - foregroundAt < 1500) return;
+    foregroundAt = now;
+    restartWatch();
   }
 
   function requestWake() {
+    if (!state.active) return;
     if (!navigator.wakeLock || !navigator.wakeLock.request) return;
     navigator.wakeLock.request("screen").then(function (lock) {
       state.wakeLock = lock;
+      if (lock.addEventListener) {
+        lock.addEventListener("release", function () {
+          if (state.wakeLock === lock) state.wakeLock = null;
+          if (state.active && document.visibilityState === "visible") requestWake();
+        });
+      }
     }).catch(function () {});
   }
 
@@ -690,34 +794,19 @@
     state.active = true;
     save();
     requestWake();
+    ensureWatchdog();
+    if (state.watchId == null) armWatch();
     render();
-    if (!navigator.geolocation) {
-      setStatus("");
-      showHere(true);
-      refreshRoute();
-      return;
-    }
-    if (state.watchId == null) {
-      state.watchId = navigator.geolocation.watchPosition(onPos, onPosErr, {
-        enableHighAccuracy: true,
-        maximumAge: 0,
-        timeout: 20000
-      });
-    }
-    if (!state.user) {
-      setStatus("Finding you…");
-      armWait();
-    }
     refreshRoute();
   }
 
   function stopWatch() {
-    if (state.watchId != null && navigator.geolocation) {
-      navigator.geolocation.clearWatch(state.watchId);
-    }
-    state.watchId = null;
+    stopWatchOnly();
+    clearRetry();
+    if (watchDogTimer) { clearInterval(watchDogTimer); watchDogTimer = null; }
     if (state.waitTimer) { clearTimeout(state.waitTimer); state.waitTimer = null; }
     releaseWake();
+    paintPaused("");
   }
 
   function endTour() {
@@ -918,8 +1007,8 @@
 
   function startOver() {
     if (!window.confirm("Start over?")) return;
-    stopWatch();
     state.active = false;
+    stopWatch();
     state.visited = {};
     state.skipped = {};
     state.custom = false;
@@ -1080,12 +1169,25 @@
     if (toggle) {
       var canonical = (state.routes[state.start] || [])[0];
       toggle.hidden = false;
+      var progress = CrawlLogic.tourProgressLine({
+        active: state.active,
+        done: done,
+        visited: nVis,
+        custom: state.custom,
+        startName: shown(canonical),
+        nextName: shown(next)
+      });
+      if (state.active && !done && state.user && next) {
+        var away = legFigures();
+        if (away) progress = progress + " \u00b7 " + CrawlLogic.formatMiles(away.meters);
+      }
       toggle.innerHTML = CrawlLogic.startToggleHtml(
         state.routeChoices,
         state.start,
-        CrawlLogic.startCaption(state.custom, shown(canonical))
+        progress
       );
     }
+    paintPaused(geo.banner(Date.now(), state.active && !done));
 
     renderMarkers();
   }
@@ -1108,6 +1210,13 @@
       var btn = e.target.closest ? e.target.closest("[data-start]") : null;
       if (!btn) return;
       applyStart(btn.getAttribute("data-start"));
+    });
+    var paused = document.getElementById("loc-paused");
+    if (paused) paused.addEventListener("click", function () {
+      geo.allow();
+      if (!state.active) return;
+      foregroundAt = 0;
+      restartWatch();
     });
     if (el.start) el.start.addEventListener("click", startWatch);
     if (el.end) el.end.addEventListener("click", endTour);
@@ -1159,14 +1268,10 @@
     }, { passive: false });
 
     document.addEventListener("visibilitychange", function () {
-      if (document.visibilityState !== "visible" || !state.active || complete()) return;
-      requestWake();
-      if (!navigator.geolocation) return;
-      navigator.geolocation.getCurrentPosition(function (pos) {
-        onPos(pos);
-        refreshRoute();
-      }, function () {}, { enableHighAccuracy: true, maximumAge: 0, timeout: 8000 });
+      if (document.visibilityState === "visible") onForeground();
     });
+    window.addEventListener("pageshow", function () { onForeground(); });
+    window.addEventListener("focus", function () { onForeground(); });
   }
 
   /* Press-and-hold, then drag. Touch waits ~360ms so a scroll still works.
@@ -1390,14 +1495,6 @@
     }
   }
 
-  function maybeAutoResume() {
-    if (!state.active || complete()) return;
-    if (!navigator.permissions || !navigator.permissions.query) return;
-    navigator.permissions.query({ name: "geolocation" }).then(function (p) {
-      if (p.state === "granted" && state.active && state.watchId == null) startWatch();
-    }).catch(function () {});
-  }
-
   function boot(pack) {
     state.placeholder = pack.placeholder;
     state.missing = pack.missing || [];
@@ -1409,17 +1506,16 @@
       { id: "east", label: "East start" }
     ];
     var raw = loadSaved();
-    var choice = CrawlLogic.orderForVisit(raw, state.routes.west, state.routes.east);
-    state.start = choice.start;
-    state.custom = choice.custom;
-    state.original = state.routes[choice.start].slice();
-    state.stands = choice.order.slice();
-    var saved = CrawlLogic.reconcile(raw, state.stands);
-    state.visited = saved.visited;
+    var resumed = CrawlLogic.resumeTour(raw, state.routes.west, state.routes.east);
+    state.start = resumed.start;
+    state.custom = resumed.custom;
+    state.original = state.routes[resumed.start].slice();
+    state.stands = resumed.order.slice();
+    state.visited = resumed.visited;
     state.skipped = {};
     ((raw && raw.skipped) || []).forEach(function (k) { state.skipped[String(k)] = true; });
     state.firstStop = pack.firstStop || "mini-barn-market";
-    state.active = !!(tourAllowed && saved.started && !complete());
+    state.active = !!(tourAllowed && resumed.started && !complete());
     if (!state.placeholder) {
       Array.prototype.forEach.call(document.querySelectorAll("[data-ph]"), function (node) {
         if (node.parentNode) node.parentNode.removeChild(node);
@@ -1437,7 +1533,7 @@
     render();
     refreshRoute();
     openHash();
-    maybeAutoResume();
+    if (state.active) startWatch();
     /* ?start=1 comes from the big button. Begin at once so they are not
        asked to tap Start a second time. */
     if (tourAllowed && /[?&]start=1(?:&|$)/.test(location.search)) {
