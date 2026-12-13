@@ -422,3 +422,117 @@ test("a stalled watch restarts on a backoff and a 20s watchdog, then asks for a 
   denied.allow();
   assert.equal(denied.foreground().restart, true);
 });
+
+function eastOf(lat, lng, meters) {
+  var mLng = 111320 * Math.cos(lat * Math.PI / 180);
+  return { lat: lat, lng: lng + meters / mLng };
+}
+
+function northOf(lat, lng, meters) {
+  return { lat: lat + meters / 111320, lng: lng };
+}
+
+test("turn prompts, off-route rerouting, and arrival follow the leg", function () {
+  var lat = 33.02175;
+  var lng = -116.93167;
+  var origin = { lat: lat, lng: lng };
+  var corner = eastOf(lat, lng, 1600);
+  var dest = northOf(corner.lat, corner.lng, 400);
+  var coords = [];
+  var i;
+  for (i = 0; i <= 8; i++) {
+    var p = eastOf(lat, lng, 1600 * i / 8);
+    coords.push([p.lat, p.lng]);
+  }
+  for (i = 1; i <= 4; i++) {
+    var q = northOf(corner.lat, corner.lng, 400 * i / 4);
+    coords.push([q.lat, q.lng]);
+  }
+  var route = {
+    coords: coords,
+    meters: 2000,
+    seconds: 240,
+    standName: "The Coop Farm Stand",
+    steps: [
+      { type: "depart", modifier: "", name: "Whirlwind Lane", bearing: 90, distance: 1600, startM: 0, endM: 1600 },
+      { type: "turn", modifier: "left", name: "Dye Road", bearing: 0, distance: 400, startM: 1600, endM: 2000 },
+      { type: "arrive", modifier: "", name: "", bearing: null, distance: 0, startM: 2000, endM: 2000 }
+    ]
+  };
+  assert.equal(L.departPrompt(route), "Head east on Whirlwind Lane.");
+  assert.equal(L.roadName("Handlebar Road"), "");
+  assert.equal(L.turnClause({ type: "turn", modifier: "left", name: "Handlebar Road" }), "Turn left");
+
+  var spoken = {};
+  var said = [];
+  function at(eastM, northM) {
+    var user = northM
+      ? northOf(corner.lat, corner.lng, northM)
+      : eastOf(lat, lng, eastM);
+    var progress = L.routeProgress(user, route, null);
+    L.duePrompts(progress, route, spoken).forEach(function (p) { said.push(p.text); });
+    return progress;
+  }
+  var start = at(0, 0);
+  assert.ok(start.distanceToManeuver > 1400);
+  assert.deepEqual(said, []);
+  at(800, 0);
+  assert.deepEqual(said, ["In about half a mile, turn left onto Dye Road."]);
+  at(1450, 0);
+  assert.equal(said[1], "In about 500 feet, turn left onto Dye Road.");
+  at(1575, 0);
+  assert.equal(said[2], "Turn left onto Dye Road.");
+  var nearEnd = at(0, 320);
+  assert.ok(nearEnd.distanceToEnd < L.NAV_ARRIVE_M);
+  assert.equal(said[3], "Arriving at The Coop Farm Stand.");
+  at(0, 360);
+  assert.equal(said.length, 4);
+
+  var banner = L.navBanner(L.routeProgress(eastOf(lat, lng, 800), route, null), route);
+  assert.equal(banner.street, "Dye Road");
+  assert.equal(banner.modifier, "left");
+  assert.equal(banner.arriving, false);
+
+  var off = northOf(lat, lng, 90);
+  var mid = L.routeProgress(off, route, null);
+  assert.ok(mid.offMeters > L.NAV_OFF_M);
+  var streak = 0;
+  streak = L.offRouteStreak(streak, mid.offMeters, 10);
+  streak = L.offRouteStreak(streak, mid.offMeters, 80);
+  assert.equal(streak, 1);
+  streak = L.offRouteStreak(streak, mid.offMeters, 12);
+  streak = L.offRouteStreak(streak, mid.offMeters, 12);
+  assert.equal(L.shouldReroute(streak, 10000), false);
+  assert.equal(L.shouldReroute(streak, 15000), true);
+  assert.equal(L.offRouteStreak(streak, 10, 10), 0);
+
+  var parsed = L.parseOsrmRoute({
+    distance: 2000,
+    duration: 240,
+    geometry: { coordinates: coords.map(function (c) { return [c[1], c[0]]; }) },
+    legs: [{
+      steps: [
+        { distance: 1600, name: "Whirlwind Lane", maneuver: { type: "depart", location: [lng, lat], bearing_after: 90 } },
+        { distance: 400, name: "Dye Road", maneuver: { type: "turn", modifier: "left", location: [corner.lng, corner.lat], bearing_after: 0 } },
+        { distance: 0, name: "", maneuver: { type: "arrive", location: [dest.lng, dest.lat] } }
+      ]
+    }]
+  }, "The Coop Farm Stand");
+  assert.equal(parsed.steps.length, 3);
+  assert.equal(parsed.steps[1].modifier, "left");
+  assert.equal(parsed.standName, "The Coop Farm Stand");
+  assert.equal(parsed.coords[0][0], lat);
+
+  var saved = L.mergeTourSave({ v: 2, started: true, nav: true, voice: true, order: [], visited: [] }, {
+    nav: false,
+    voice: false
+  });
+  assert.equal(saved.nav, false);
+  assert.equal(saved.voice, false);
+  assert.equal(saved.started, true);
+  var prefs = L.navPrefs(saved);
+  assert.equal(prefs.nav, false);
+  assert.equal(prefs.voice, false);
+  assert.equal(L.navPrefs({ started: true }).nav, true);
+  assert.equal(L.navPrefs({ started: true }).voice, true);
+});

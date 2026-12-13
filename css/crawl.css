@@ -1941,3 +1941,66 @@ body.crawl-tour.tour-can-start .pin-card {
   background: #5E1622;
   color: #F6E2A4;
 }
+
+/* Turn-by-turn banner. Sits on the map. The stamp card and the
+   arrival popup are left alone. */
+.nav-banner {
+  position: absolute;
+  z-index: 600;
+  left: .5rem;
+  right: .5rem;
+  top: .4rem;
+  padding: .7rem .75rem .65rem;
+  background: #fffdf6;
+  color: #1A1408;
+  border: 2px solid #7E1E2E;
+  border-radius: 16px;
+  box-shadow: 0 0 0 4px rgba(228, 197, 106, .45), 0 14px 28px rgba(12, 20, 16, .28);
+}
+.nav-banner.is-off { display: none !important; }
+.nav-main { display: flex; align-items: center; gap: .7rem; }
+.nav-arrow {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  border-radius: 16px;
+  background: #7E1E2E;
+  color: #F6E2A4;
+}
+.nav-arrow svg { display: block; transform-origin: 50% 50%; }
+.nav-street {
+  margin: 0;
+  font-family: var(--display, Georgia, serif);
+  font-size: clamp(1.45rem, 6vw, 1.85rem);
+  line-height: 1.05;
+}
+.nav-turn-dist {
+  margin: .12rem 0 0;
+  font-weight: 700;
+  font-size: 1.15rem;
+  color: #7E1E2E;
+}
+.nav-eta { margin: .4rem 0 0; font-weight: 700; font-size: .98rem; }
+.nav-keep { margin: .2rem 0 0; font-size: .82rem; line-height: 1.35; color: #5C4310; }
+.nav-actions { display: flex; gap: .45rem; margin-top: .55rem; }
+.nav-actions button {
+  flex: 1;
+  min-height: 44px;
+  border-radius: 999px;
+  border: 2px solid #7E1E2E;
+  background: #fff;
+  color: #7E1E2E;
+  font: inherit;
+  font-weight: 700;
+  font-size: .95rem;
+  cursor: pointer;
+}
+.nav-actions #nav-end { background: #7E1E2E; color: #F6E2A4; }
+.nav-banner.is-rerouting .nav-arrow { background: #C6A15B; color: #1A1408; }
+body.nav-on .tour-styles { top: auto; bottom: .45rem; }
+body.nav-on .leaflet-top.leaflet-left { top: 12.5rem; }
+@media (max-width: 46rem) {
+  body.crawl-tour.nav-on .tour-map { height: 62vh; min-height: 360px; }
+}
