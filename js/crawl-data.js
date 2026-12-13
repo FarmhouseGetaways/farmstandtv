@@ -83,6 +83,8 @@
           prizes: config.prizes || "",
           firstStop: config.firstStop || "",
           showStands: config.showStands === true,
+          revealAt: config.revealAt || "",
+          tourOpensAt: config.tourOpensAt || "",
           participantCount: count,
           source: feed.source,
           matched: logic.pinFirst(result.matched, config.firstStop),

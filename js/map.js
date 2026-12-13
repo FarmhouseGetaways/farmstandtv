@@ -266,9 +266,9 @@ function boot(stands) {
 
     group = L.layerGroup().addTo(map);
 
-    /* Stand names are hover-only by default — thirty permanent labels is a wall
-       of boxes, not a map. The button turns them all on for anyone who wants to
-       read the whole plateau at once. */
+    /* Stand names are hover-only by default — a permanent label on every stand
+       is a wall of boxes, not a map. The button turns them all on for anyone
+       who wants to read the whole plateau at once. */
     var lblBtn = document.getElementById("fslabels");
     if (lblBtn) {
       lblBtn.hidden = false;

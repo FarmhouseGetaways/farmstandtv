@@ -435,8 +435,8 @@
     } catch (e) { return ""; }
   }
 
-  /* Public coming-soon line. The number is how many participants are in
-     the crawl file, not how many matched the live feed. */
+  /* Public coming-soon line. It announces the count and the Saturday
+     morning. It does not name the stands. */
   function standCountLine(n) {
     n = parseInt(n, 10);
     if (!isFinite(n) || n < 0) n = 0;
@@ -444,6 +444,26 @@
       ? "There is currently 1 stand participating."
       : "There are currently " + n + " stands participating, with more joining every week.";
     return line + " The full list of stands will be revealed the morning of Saturday, December 19.";
+  }
+
+  /* tourOpensAt is an ISO time with the Pacific offset. December is
+     standard time, so the offset is -08:00. The tour opens at 9:00 AM PT
+     on Saturday. The stand list does not follow that clock. It stays shut
+     until showStands is true. A missing or unreadable time stays shut. */
+  function gateOpen(iso, now) {
+    var t = Date.parse(String(iso == null ? "" : iso));
+    if (!isFinite(t)) return false;
+    var n = now == null ? Date.now() : now;
+    return n >= t;
+  }
+
+  function standsRevealed(config) {
+    return !!(config && config.showStands === true);
+  }
+
+  function tourUnlocked(config, now) {
+    if (!config) return false;
+    return gateOpen(config.tourOpensAt, now);
   }
 
   function telHref(phone) {
@@ -461,6 +481,7 @@
     located: located,
     matchParticipants: matchParticipants,
     pinFirst: pinFirst,
+    isFirstStop: isFirstStop,
     applyHideHours: applyHideHours,
     routeFromFirst: routeFromFirst,
     haversine: haversine,
@@ -474,6 +495,9 @@
     safeUrl: safeUrl,
     telHref: telHref,
     previewBase: previewBase,
-    standCountLine: standCountLine
+    standCountLine: standCountLine,
+    gateOpen: gateOpen,
+    standsRevealed: standsRevealed,
+    tourUnlocked: tourUnlocked
   };
 });

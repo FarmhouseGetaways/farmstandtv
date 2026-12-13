@@ -110,6 +110,19 @@ test("the crawl lineup matches stands we already have an address for", function 
   assert.equal(config.participants[config.participants.length - 1].name, "Homestead Headquarters");
   assert.equal(config.firstStop, "mini-barn-market");
   assert.equal(config.showStands, false);
+  assert.equal(Object.prototype.hasOwnProperty.call(config, "revealAt"), false);
+  assert.equal(config.tourOpensAt, "2026-12-19T09:00:00-08:00");
+  var fridayMorning = Date.parse("2026-12-18T07:00:00-08:00");
+  var saturdayMorning = Date.parse("2026-12-19T07:00:00-08:00");
+  var beforeTour = Date.parse("2026-12-19T08:59:00-08:00");
+  var atTour = Date.parse("2026-12-19T09:00:00-08:00");
+  assert.equal(L.standsRevealed(config, fridayMorning), false);
+  assert.equal(L.standsRevealed(config, saturdayMorning), false);
+  assert.equal(L.standsRevealed({ showStands: false, revealAt: "2026-12-18T07:00:00-08:00" }, fridayMorning), false);
+  assert.equal(L.standsRevealed({ showStands: true }, fridayMorning), true);
+  assert.equal(L.tourUnlocked(config, beforeTour), false);
+  assert.equal(L.tourUnlocked(config, atTour), true);
+  assert.equal(L.gateOpen("nope", atTour), false);
   assert.equal(L.standCountLine(config.participantCount),
     "There are currently " + config.participantCount + " stands participating, with more joining every week. The full list of stands will be revealed the morning of Saturday, December 19.");
   assert.equal(L.standCountLine(1),

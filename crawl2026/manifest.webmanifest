@@ -2,7 +2,7 @@
   "name": "Xmas Crawl",
   "short_name": "Xmas Crawl",
   "description": "The Ramona Farm Stand Christmas Crawl.",
-  "start_url": "/crawl2026-preview-h4k9mq2x/",
+  "start_url": "/crawl2026/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#10241A",
