@@ -141,6 +141,10 @@
         used[standKey(found)] = 1;
         if (bits.name) found.crawlName = bits.name;
         if (bits.instagram) found.crawlInstagram = bits.instagram;
+        /* The live directory does not carry logos. A logo on the crawl
+           entry fills that in, and never replaces one the directory already has. */
+        var fromEntry = (entry && typeof entry === "object") ? logoUrl(entry.logo) : "";
+        if (fromEntry && !standLogo(found)) found.logo = fromEntry;
         matched.push(found);
       }
     });
@@ -689,11 +693,14 @@
     var logoBox = 0;
     var logoCy = 100;
     if (logo) {
-      logoBox = mini ? 86 : 62;
+      logoBox = mini ? 86 : 104;
       var yShift = mini ? 0 : -4;
       logoCy = 100 + yShift;
       var xy = 100 - logoBox / 2;
+      /* Cream plate under the mark. A transparent logo needs it. One that
+         already has its own background covers the plate. */
       core =
+        '<circle cx="100" cy="' + logoCy + '" r="' + (logoBox / 2) + '" fill="#F7F4EA"/>' +
         '<image href="' + escHtml(logo) + '" x="' + xy + '" y="' + (logoCy - logoBox / 2) +
         '" width="' + logoBox + '" height="' + logoBox + '" clip-path="url(#' + clip +
         ')" preserveAspectRatio="xMidYMid slice"/>' +
