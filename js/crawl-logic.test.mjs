@@ -494,7 +494,7 @@ test("turn prompts, off-route rerouting, and arrival follow the leg", function (
   assert.equal(said[2], "Turn left onto Dye Road.");
   var nearEnd = at(0, 320);
   assert.ok(nearEnd.distanceToEnd < L.NAV_ARRIVE_M);
-  assert.equal(said[3], "Arriving at The Coop Farm Stand.");
+  assert.equal(said[3], "You've arrived at The Coop Farm Stand! Enjoy your visit!");
   at(0, 360);
   assert.equal(said.length, 4);
 
@@ -675,4 +675,60 @@ test("a directory logo is used in the stamp, and a stand without one falls back 
   assert.equal(carriedName.matched[0].crawlName, "Magnolia Lane Market");
   assert.equal(carriedName.matched[0].stampName, "Magnolia Lane Market Farmstand");
   assert.equal(carriedName.matched[0].name, "Magnolia Ln Market");
+});
+
+test("the host speaks from the tap, and only mentions goods we actually have", function () {
+  assert.equal(L.displayName({ stampName: "The Coop", crawlName: "The Coop Farm Stand", name: "The Coop" }), "The Coop");
+  var welcome = L.welcomeLine("Mini Barn Market", 3200);
+  assert.match(welcome, /^Welcome to the Ramona Farm Stand Christmas Crawl!/);
+  assert.match(welcome, /Your first stop is Mini Barn Market, about 2 miles away\. Let's go!/);
+  assert.equal(welcome.indexOf("self-guided"), -1);
+  assert.equal(L.welcomeLine("Mini Barn Market", null),
+    "Welcome to the Ramona Farm Stand Christmas Crawl! Your first stop is Mini Barn Market. Let's go!");
+  assert.equal(L.arrivalLine("Wild Hearts Bakery", "bread and pies"),
+    "You've arrived at Wild Hearts Bakery! They've got bread and pies.");
+  assert.equal(L.arrivalLine("Wild Hearts Bakery", ""),
+    "You've arrived at Wild Hearts Bakery! Enjoy your visit!");
+  assert.equal(L.stampSpeech("The Coop Farm Stand", 1609),
+    "Stamped! Next up is The Coop Farm Stand, about a mile away.");
+  assert.match(L.stampSpeech("", null), /That's every stop!/);
+  assert.match(L.stampSpeech("", null), /Merry Christmas!/);
+  assert.equal(L.stampSpeech("", null).indexOf("self-guided"), -1);
+
+  var calls = [];
+  var heard = false;
+  var needTap = false;
+  var timers = [];
+  function Utterance(text) { this.text = text; }
+  var synth = {
+    cancel: function () { calls.push("cancel"); },
+    resume: function () { calls.push("resume"); },
+    speak: function (u) { calls.push("speak:" + u.text); },
+    getVoices: function () { return [{ lang: "en-US", name: "Samantha" }, { lang: "en-GB", name: "Daniel" }]; },
+    speaking: false,
+    paused: true,
+    pending: false
+  };
+  var speaker = L.createSpeaker(synth, Utterance, {
+    setTimeout: function (fn, ms) { timers.push({ fn: fn, ms: ms }); return timers.length; },
+    clearTimeout: function () {},
+    setInterval: function () { return 0; },
+    clearInterval: function () {},
+    onStart: function () { heard = true; },
+    onNeedTap: function () { needTap = true; }
+  });
+  var line = L.welcomeLine("Mini Barn Market", null);
+  function onClick() {
+    speaker.speak(line, { gesture: true, force: true });
+  }
+  onClick();
+  assert.deepEqual(calls, ["cancel", "resume", "speak:" + line]);
+  assert.equal(speaker.held()[0].voice.name, "Samantha");
+  assert.equal(speaker.held()[0].rate, 1);
+  assert.equal(timers[0].ms, 1500);
+  timers[0].fn();
+  assert.equal(needTap, true);
+  assert.equal(heard, false);
+  speaker.held()[0].onstart();
+  assert.equal(heard, true);
 });
