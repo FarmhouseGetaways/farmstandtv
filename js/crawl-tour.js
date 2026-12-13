@@ -3,12 +3,11 @@
  * Who appears: data/crawl2026.json (see js/crawl-data.js). This file does
  * not keep its own stand list.
  *
- * The drive line comes from the public OSRM demo
- * (https://router.project-osrm.org), driving profile, no API key.
- * Turn-by-turn uses the same server with steps=true, and only when
- * directions start, the next stop changes, or the driver leaves the line.
- * If that request fails, the line is straight and we stay quiet about
- * the streets. Directions still opens Apple Maps or Google Maps.
+ * Planned legs are already in data/crawl-routes.json, so crawl day
+ * does not depend on a live router. A reroute, or a leg that is not
+ * in that file, tries the public OSRM demo and then the FOSSGIS
+ * server. Neither needs a key. If both fail, the saved line or a
+ * straight line stays up, and Directions opens Apple or Google Maps.
  *
  * Order, stamps, the West or East start, and whether the tour is
  * running are kept in localStorage under fstv-crawl-2026-v2 on this
@@ -25,7 +24,10 @@
   if (!window.CrawlLogic || !window.CrawlData) return;
 
   var KEY = CrawlLogic.TOUR_KEY;
-  var OSRM = "https://router.project-osrm.org/route/v1/driving/";
+  var ROUTERS = [
+    "https://router.project-osrm.org/route/v1/driving/",
+    "https://routing.openstreetmap.de/routed-car/route/v1/driving/"
+  ];
   var CENTER = [33.03, -116.87];
   var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -91,6 +93,8 @@
     legLoading: false,
     rerouting: false,
     navZoomed: false,
+    navMiss: false,
+    routeCache: null,
     celebrating: false,
     waitTimer: null,
     firstStop: "",
@@ -565,7 +569,7 @@
         state.lastOrigin = { lat: state.user.lat, lng: state.user.lng };
         state.lastFetchAt = Date.now();
         state.routedKey = keyOf(next);
-        osrm([state.user, next]).then(function (r) {
+        osrmAt(ROUTERS[0], [state.user, next], false).then(function (r) {
           if (token !== routeToken) return;
           r.origin = { lat: state.user.lat, lng: state.user.lng };
           state.legRoute = r;
@@ -586,29 +590,60 @@
     }
 
     if (pack.stands.length >= 2) {
-      osrm(pack.stands).then(function (r) {
+      ensureRouteCache().then(function () {
         if (token !== routeToken) return;
-        var cuts = r.cuts || [];
-        var nextLegs = pack.pairs.map(function (p, i) {
-          var s = cuts[i];
-          var e = cuts[i + 1];
-          var slice = (isFinite(s) && isFinite(e)) ? r.coords.slice(s, e + 1) : straightPair(p);
-          return { coords: slice.length >= 2 ? slice : straightPair(p), done: p.done };
+        var drawn = pack.pairs.map(function (p) {
+          var cached = CrawlLogic.cachedLeg(state.routeCache, p.a, p.b);
+          return { coords: cached ? cached.coords : straightPair(p), done: p.done };
         });
-        drawOverview(nextLegs);
-        if (!state.active) fitIfNew(r.coords, "all-road");
-      }).catch(function () { /* the straight line is already down */ });
+        drawOverview(drawn);
+        if (!state.active) {
+          var pts = [];
+          drawn.forEach(function (leg) {
+            leg.coords.forEach(function (c) { pts.push(c); });
+          });
+          fitIfNew(pts, "all-road");
+        }
+      });
     }
   }
 
-  function osrm(points, withSteps) {
+  function ensureRouteCache() {
+    if (state.routeCache) return Promise.resolve(state.routeCache);
+    if (!state.routeCachePromise) {
+      state.routeCachePromise = fetch("/data/crawl-routes.json").then(function (r) {
+        if (!r.ok) throw new Error("routes");
+        return r.json();
+      }).then(function (data) {
+        state.routeCache = data && data.routes ? data : { routes: {} };
+        return state.routeCache;
+      }).catch(function () {
+        state.routeCache = { routes: {} };
+        return state.routeCache;
+      });
+    }
+    return state.routeCachePromise;
+  }
+
+  function previousStand(next) {
+    if (!next) return null;
+    var prev = null;
+    var i;
+    for (i = 0; i < state.stands.length; i++) {
+      if (keyOf(state.stands[i]) === keyOf(next)) return prev;
+      if (!isSkipped(state.stands[i])) prev = state.stands[i];
+    }
+    return prev;
+  }
+
+  function osrmAt(base, points, withSteps) {
     var path = points.map(function (p) {
       return p.lng.toFixed(5) + "," + p.lat.toFixed(5);
     }).join(";");
     var q = "?overview=full&geometries=geojson" + (withSteps ? "&steps=true" : "");
     var ctrl = typeof AbortController === "function" ? new AbortController() : null;
-    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 7000) : null;
-    return fetch(OSRM + path + q, ctrl ? { signal: ctrl.signal } : undefined)
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 4000) : null;
+    return fetch(base + path + q, ctrl ? { signal: ctrl.signal } : undefined)
       .then(function (r) {
         if (timer) clearTimeout(timer);
         if (!r.ok) throw new Error("osrm");
@@ -673,6 +708,15 @@
     banner.hidden = false;
     banner.classList.remove("is-off");
     var holdReroute = state.rerouting || (state.rerouteUntil && Date.now() < state.rerouteUntil);
+    var miss = document.getElementById("nav-miss");
+    var missLink = document.getElementById("nav-miss-link");
+    var upcoming = nextStop();
+    if (missLink && upcoming) missLink.href = directionsURL(upcoming);
+    if (miss) {
+      var showMiss = !!state.navMiss && !holdReroute;
+      miss.hidden = !showMiss;
+      miss.classList.toggle("is-off", !showMiss);
+    }
     var street = document.getElementById("nav-street");
     var dist = document.getElementById("nav-turn-dist");
     var eta = document.getElementById("nav-eta");
@@ -759,56 +803,94 @@
     };
   }
 
-  function loadLeg(reason) {
-    var next = nextStop();
-    if (!state.navOn || !state.active || !state.user || !next || !CrawlLogic.located(next)) return;
-    var key = keyOf(next);
-    if (reason !== "reroute" && state.nav && state.routedKey === key) return;
-    if (reason === "reroute" && Date.now() - (state.lastNavFetch || 0) < 15000) return;
-    if (state.legLoading && state.routedKey === key && reason !== "reroute") return;
-    var token = ++navToken;
-    state.legLoading = true;
-    state.lastNavFetch = Date.now();
-    state.routedKey = key;
-    state.rerouting = reason === "reroute";
-    if (state.rerouting) state.rerouteUntil = Date.now() + 1200;
-    renderNav();
-    osrm([state.user, next], true).then(function (r) {
-      if (token !== navToken) return;
-      state.legLoading = false;
-      state.rerouting = false;
-      var parsed = CrawlLogic.parseOsrmRoute(r.raw, shown(next));
-      parsed.fallback = false;
-      state.nav = parsed;
+  function waitMs(ms) {
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  }
+
+  function fetchLiveRoute(points) {
+    var plan = CrawlLogic.routeAttemptPlan();
+    function attempt(i) {
+      if (i >= plan.length) return Promise.reject(new Error("route"));
+      var step = plan[i];
+      var base = step.provider === "fossgis" ? ROUTERS[1] : ROUTERS[0];
+      return waitMs(step.wait).then(function () {
+        return osrmAt(base, points, true);
+      }).catch(function () { return attempt(i + 1); });
+    }
+    return attempt(0);
+  }
+
+  function useLeg(parsed, next, speakDepart) {
+    state.legLoading = false;
+    state.rerouting = false;
+    state.nav = parsed;
+    state.nav.standName = shown(next);
+    if (speakDepart) {
       state.navSpoken = {};
       state.navAlong = null;
       state.offStreak = 0;
       state.navZoomed = false;
-      applyNavProgress();
-      drawLive(parsed.coords);
-      speakDue(true);
-      renderNav();
-      if (state.rerouteUntil && state.rerouteUntil > Date.now()) {
-        setTimeout(renderNav, state.rerouteUntil - Date.now() + 30);
+    }
+    applyNavProgress();
+    drawLive(parsed.coords);
+    if (speakDepart) speakDue(true);
+    renderNav();
+    if (state.rerouteUntil && state.rerouteUntil > Date.now()) {
+      setTimeout(renderNav, state.rerouteUntil - Date.now() + 30);
+    }
+    followDriver();
+  }
+
+  function loadLeg(reason) {
+    var next = nextStop();
+    if (!state.navOn || !state.active || !state.user || !next || !CrawlLogic.located(next)) return;
+    var key = keyOf(next);
+    if (reason !== "reroute" && state.nav && state.routedKey === key && !state.navMiss) return;
+    if (reason === "reroute" && Date.now() - (state.lastNavFetch || 0) < 20000) return;
+    if (state.legLoading && state.routedKey === key && reason !== "reroute") return;
+    var token = ++navToken;
+    state.routedKey = key;
+    ensureRouteCache().then(function () {
+      if (token !== navToken) return null;
+      var from = previousStand(next);
+      var cached = reason === "reroute" ? null : CrawlLogic.cachedLeg(state.routeCache, from, next);
+      if (cached) {
+        state.navMiss = false;
+        state.lastNavFetch = Date.now();
+        useLeg(cached, next, true);
+        return null;
       }
-      followDriver();
+      state.legLoading = true;
+      state.lastNavFetch = Date.now();
+      state.rerouting = reason === "reroute";
+      if (state.rerouting) state.rerouteUntil = Date.now() + 1200;
+      renderNav();
+      return fetchLiveRoute([state.user, next]);
+    }).then(function (r) {
+      if (!r || token !== navToken) return;
+      state.navMiss = false;
+      var parsed = CrawlLogic.parseOsrmRoute(r.raw, shown(next));
+      parsed.fallback = false;
+      parsed.cached = false;
+      useLeg(parsed, next, true);
     }).catch(function () {
       if (token !== navToken) return;
       state.legLoading = false;
       state.rerouting = false;
-      state.nav = straightNav(next);
-      state.navSpoken = {};
-      state.navAlong = null;
-      state.offStreak = 0;
-      applyNavProgress();
-      drawLive(state.nav.coords);
-      speakDue(true);
-      renderNav();
+      state.navMiss = true;
+      if (state.nav && state.nav.coords && state.nav.coords.length > 2) {
+        applyNavProgress();
+        renderNav();
+        return;
+      }
+      var from = previousStand(next);
+      var cached = CrawlLogic.cachedLeg(state.routeCache, from, next);
+      useLeg(cached || straightNav(next), next, !cached);
     });
   }
 
   function maybeReroute() {
-    if (!state.active || !state.navOn || !state.user || !state.nav || state.nav.fallback || state.rerouting) return;
+    if (!state.active || !state.navOn || !state.user || !state.nav || state.nav.fallback || state.rerouting || state.legLoading) return;
     if (!state.navProgress) return;
     state.offStreak = CrawlLogic.offRouteStreak(state.offStreak, state.navProgress.offMeters, state.user.accuracy);
     if (!CrawlLogic.shouldReroute(state.offStreak, Date.now() - (state.lastNavFetch || 0))) return;
