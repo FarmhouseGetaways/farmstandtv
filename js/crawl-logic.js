@@ -2,8 +2,8 @@
  *
  * The lineup lives in data/crawl2026.json, and on the private preview in
  * the list the page loads on top of that file. This file only decides how
- * a name, id, or slug in that list is matched to a stand, how a drive is
- * ordered from where someone is standing, and when a stop counts as reached.
+ * a name, id, or slug in that list is matched to a stand, how West start
+ * and East start order that lineup, and when a stop counts as reached.
  *
  * Loaded as a plain script in the browser (window.CrawlLogic) and as a
  * CommonJS module by js/crawl-logic.test.mjs.
@@ -328,8 +328,10 @@
     return [anchor].concat(list.filter(function (s) { return s !== anchor; }));
   }
 
-  /* Default drive: the configured stop stays first. The rest is the short
-     drive onward from that stand, not from wherever the phone is. */
+  /* Short drive from one stand: that stop stays first, then the nearest
+     pins. The crawl page does not use this for the list people see.
+     routeForStart does, and it keeps the published order until an
+     order is set under routes. */
   function routeFromFirst(stands, token) {
     var pinned = pinFirst(stands, token);
     if (!pinned.length || !isFirstStop(pinned[0], token) || !located(pinned[0])) return pinned;
@@ -471,6 +473,158 @@
     return d ? "tel:" + d : "";
   }
 
+  /* West start is the published lineup, with firstStop kept first.
+     East start is that lineup flipped, so a drive from the other end
+     works before anyone writes a final order.
+     data/crawl2026.json may set routes.west and routes.east:
+       label   — the button. Defaults to "West start" or "East start".
+       startId — name, slug, id, or Instagram handle. With no order, the
+                 list rotates so this stand is stop 1.
+       order   — names, slugs, ids, or Instagram handles. This sequence
+                 replaces the flip and the rotation. Stands left out are
+                 added at the end, still in the fallback order (published
+                 for west, flipped for east).
+     The first stand in the resolved list is the start. */
+  var TOUR_KEY = "fstv-crawl-2026-v2";
+
+  function normalizeStart(which) {
+    return which === "east" ? "east" : "west";
+  }
+
+  function routeBag(config) {
+    var routes = config && config.routes;
+    if (!routes || typeof routes !== "object" || Array.isArray(routes)) return {};
+    return routes;
+  }
+
+  function routeSpec(config, which) {
+    var id = normalizeStart(which);
+    var raw = routeBag(config)[id];
+    var spec = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    var fallback = id === "east" ? "East start" : "West start";
+    var label = String(spec.label == null ? "" : spec.label).trim() || fallback;
+    var start = String(spec.startId == null ? "" : spec.startId).trim();
+    var order = Array.isArray(spec.order) ? spec.order.filter(function (token) {
+      return String(token == null ? "" : token).trim() !== "";
+    }) : null;
+    return {
+      id: id,
+      label: label,
+      startId: start,
+      order: order && order.length ? order : null
+    };
+  }
+
+  function rotateToStart(stands, token) {
+    var list = (stands || []).slice();
+    var raw = String(token || "").trim();
+    if (!raw) return list;
+    var i;
+    for (i = 0; i < list.length; i++) {
+      if (isFirstStop(list[i], raw)) {
+        if (i === 0) return list;
+        return list.slice(i).concat(list.slice(0, i));
+      }
+    }
+    return list;
+  }
+
+  function orderByTokens(stands, tokens) {
+    var list = (stands || []).slice();
+    var used = {};
+    var out = [];
+    (tokens || []).forEach(function (token) {
+      var i;
+      for (i = 0; i < list.length; i++) {
+        var id = standKey(list[i]);
+        if (used[id]) continue;
+        if (isFirstStop(list[i], token)) {
+          used[id] = 1;
+          out.push(list[i]);
+          break;
+        }
+      }
+    });
+    list.forEach(function (s) {
+      var id = standKey(s);
+      if (used[id]) return;
+      used[id] = 1;
+      out.push(s);
+    });
+    return out;
+  }
+
+  function routeForStart(stands, config, which) {
+    var spec = routeSpec(config, which);
+    var base = pinFirst(stands, config && config.firstStop);
+    var fallback = spec.id === "east" ? base.slice().reverse() : base.slice();
+    if (spec.order) return orderByTokens(fallback, spec.order);
+    if (spec.startId) return rotateToStart(fallback, spec.startId);
+    return fallback;
+  }
+
+  /* A dragged order is kept. Tapping West or East saves custom: false and
+     the next load uses that start's route. An older save has an order and
+     no custom flag — keep it until a start is tapped. No save means west. */
+  function orderForVisit(saved, west, east) {
+    var start = saved && saved.start === "east" ? "east" : "west";
+    var canonical = (start === "east" ? east : west) || [];
+    var hasOrder = !!(saved && saved.order && saved.order.length);
+    var keep = !!(saved && (saved.custom === true || (saved.custom == null && hasOrder)));
+    if (keep) {
+      return { start: start, custom: true, order: reconcile(saved, canonical).order };
+    }
+    return { start: start, custom: false, order: canonical.slice() };
+  }
+
+  function mergeTourSave(prev, patch) {
+    var base = prev && typeof prev === "object" ? prev : {};
+    var change = patch && typeof patch === "object" ? patch : {};
+    var start = change.start != null ? change.start : base.start;
+    var custom = change.custom != null ? !!change.custom : !!base.custom;
+    return {
+      v: 2,
+      order: change.order != null ? change.order : (base.order || []),
+      visited: change.visited != null ? change.visited : (base.visited || []),
+      skipped: change.skipped != null ? change.skipped : (base.skipped || []),
+      started: change.started != null ? !!change.started : !!base.started,
+      start: start === "east" ? "east" : "west",
+      custom: custom
+    };
+  }
+
+  function startCaption(custom, startName) {
+    if (custom) return "Your order";
+    var name = String(startName || "").trim();
+    return name ? "Starting at " + name : "";
+  }
+
+  function escHtml(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function startToggleHtml(choices, activeId, caption) {
+    var active = normalizeStart(activeId);
+    var list = choices && choices.length ? choices : [
+      { id: "west", label: "West start" },
+      { id: "east", label: "East start" }
+    ];
+    var buttons = list.map(function (c) {
+      var id = normalizeStart(c && c.id);
+      var on = id === active;
+      var label = c && String(c.label || "").trim();
+      if (!label) label = id === "east" ? "East start" : "West start";
+      return '<button type="button" class="start-opt' + (on ? " is-on" : "") +
+        '" data-start="' + id + '" aria-pressed="' + (on ? "true" : "false") + '">' +
+        escHtml(label) + "</button>";
+    }).join("");
+    var cap = String(caption || "").trim();
+    return '<div class="start-pill" role="group" aria-label="Where to start">' + buttons + "</div>" +
+      (cap ? '<p class="start-from">' + escHtml(cap) + "</p>" : "");
+  }
+
   return {
     ARRIVE_METERS: ARRIVE_METERS,
     ACCURACY_CUTOFF: ACCURACY_CUTOFF,
@@ -484,6 +638,14 @@
     isFirstStop: isFirstStop,
     applyHideHours: applyHideHours,
     routeFromFirst: routeFromFirst,
+    TOUR_KEY: TOUR_KEY,
+    normalizeStart: normalizeStart,
+    routeSpec: routeSpec,
+    routeForStart: routeForStart,
+    orderForVisit: orderForVisit,
+    mergeTourSave: mergeTourSave,
+    startCaption: startCaption,
+    startToggleHtml: startToggleHtml,
     haversine: haversine,
     bearing: bearing,
     optimizeOrder: optimizeOrder,

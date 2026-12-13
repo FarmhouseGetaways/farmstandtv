@@ -222,3 +222,136 @@ test("suggested drive keeps the configured stop first and leaves from there", fu
   var route = L.routeFromFirst([far, mid, near, barn], "mini-barn-market");
   assert.deepEqual(route.map(function (s) { return s.name; }), ["Mini Barn Market", "Near", "Mid", "Far"]);
 });
+
+function names(list) {
+  return list.map(function (s) { return s.name; });
+}
+
+test("west keeps list order and east flips it until an order is set", function () {
+  var config = JSON.parse(readFileSync(join(root, "data/crawl2026.json"), "utf8"));
+  var stands = JSON.parse(readFileSync(join(root, "data/stands.json"), "utf8")).stands;
+  assert.equal(config.routes.west.label, "West start");
+  assert.equal(config.routes.east.label, "East start");
+  assert.equal(config.routes.west.order, undefined);
+  assert.equal(config.routes.east.order, undefined);
+  assert.equal(config.routes.west.startId, undefined);
+  assert.equal(config.routes.east.startId, undefined);
+  var found = L.matchParticipants(stands, config.participants);
+  var input = found.matched.slice();
+  var west = L.routeForStart(input, config, "west");
+  var east = L.routeForStart(input, config, "east");
+  assert.equal(west[0].name, "Mini Barn Market");
+  assert.equal(east[0].crawlName || east[0].name, "Homestead Headquarters");
+  assert.deepEqual(names(east), names(west).slice().reverse());
+  assert.deepEqual(names(input), names(found.matched));
+  assert.equal(L.routeSpec(config, "nope").id, "west");
+  assert.equal(L.startCaption(false, west[0].crawlName || west[0].name), "Starting at Mini Barn Market");
+  assert.equal(L.startCaption(true, "Mini Barn Market"), "Your order");
+  var html = L.startToggleHtml(config.routes && [
+    { id: "west", label: config.routes.west.label },
+    { id: "east", label: config.routes.east.label }
+  ], "west", "Starting at Mini Barn Market");
+  assert.match(html, /data-start="west"[^>]*aria-pressed="true"/);
+  assert.match(html, /data-start="east"[^>]*aria-pressed="false"/);
+  assert.equal(html.indexOf("self-guided"), -1);
+  assert.equal(/\d+ stands/.test(html), false);
+});
+
+test("startId rotates and an explicit order replaces the flip", function () {
+  var barn = { name: "Mini Barn Market" };
+  var alpha = { name: "Alpha" };
+  var beta = { name: "Beta" };
+  var gamma = { name: "Gamma" };
+  var stands = [barn, alpha, beta, gamma];
+  var base = { firstStop: "mini-barn-market" };
+  var west = L.routeForStart(stands, base, "west");
+  var east = L.routeForStart(stands, base, "east");
+  assert.deepEqual(names(west), ["Mini Barn Market", "Alpha", "Beta", "Gamma"]);
+  assert.deepEqual(names(east), ["Gamma", "Beta", "Alpha", "Mini Barn Market"]);
+  assert.deepEqual(names(stands), ["Mini Barn Market", "Alpha", "Beta", "Gamma"]);
+
+  var rotated = L.routeForStart(stands, {
+    firstStop: "mini-barn-market",
+    routes: { west: { startId: "beta" }, east: { startId: "beta" } }
+  }, "west");
+  assert.deepEqual(names(rotated), ["Beta", "Gamma", "Mini Barn Market", "Alpha"]);
+  var eastFrom = L.routeForStart(stands, {
+    firstStop: "mini-barn-market",
+    routes: { east: { startId: "beta" } }
+  }, "east");
+  assert.deepEqual(names(eastFrom), ["Beta", "Alpha", "Mini Barn Market", "Gamma"]);
+  var unknown = L.routeForStart(stands, {
+    firstStop: "mini-barn-market",
+    routes: { east: { startId: "not-a-stand" } }
+  }, "east");
+  assert.deepEqual(names(unknown), names(east));
+
+  var custom = L.routeForStart(stands, {
+    firstStop: "mini-barn-market",
+    routes: {
+      west: { startId: "gamma", order: ["gamma", "alpha"] },
+      east: { order: ["Mini Barn Market", "Gamma"] }
+    }
+  }, "west");
+  assert.deepEqual(names(custom), ["Gamma", "Alpha", "Mini Barn Market", "Beta"]);
+  var eastOrder = L.routeForStart(stands, {
+    firstStop: "mini-barn-market",
+    routes: { east: { order: ["Mini Barn Market", "Gamma"] } }
+  }, "east");
+  assert.deepEqual(names(eastOrder), ["Mini Barn Market", "Gamma", "Beta", "Alpha"]);
+  assert.equal(L.routeSpec({ routes: { east: { label: "East side" } } }, "east").label, "East side");
+});
+
+test("a dragged order sticks until West or East is tapped", function () {
+  var barn = { name: "Mini Barn Market" };
+  var alpha = { name: "Alpha" };
+  var beta = { name: "Beta" };
+  var gamma = { name: "Gamma" };
+  var stands = [barn, alpha, beta, gamma];
+  var config = { firstStop: "mini-barn-market" };
+  var west = L.routeForStart(stands, config, "west");
+  var east = L.routeForStart(stands, config, "east");
+  var dragged = ["name:beta", "name:mini barn market", "name:alpha", "name:gamma"];
+  var saved = L.mergeTourSave(null, {
+    start: "west",
+    custom: true,
+    order: dragged,
+    visited: ["name:alpha"],
+    skipped: [],
+    started: true
+  });
+  var kept = L.orderForVisit(saved, west, east);
+  assert.equal(kept.custom, true);
+  assert.equal(kept.start, "west");
+  assert.deepEqual(names(kept.order), ["Beta", "Mini Barn Market", "Alpha", "Gamma"]);
+
+  var tapped = L.mergeTourSave(saved, {
+    start: "east",
+    custom: false,
+    order: east.map(function (s) { return L.standKey(s); })
+  });
+  assert.deepEqual(tapped.visited, ["name:alpha"]);
+  assert.equal(tapped.started, true);
+  assert.equal(tapped.custom, false);
+  var reset = L.orderForVisit(tapped, west, east);
+  assert.equal(reset.start, "east");
+  assert.equal(reset.custom, false);
+  assert.deepEqual(names(reset.order), names(east));
+
+  var back = L.orderForVisit(L.mergeTourSave(tapped, {
+    start: "west",
+    custom: false,
+    order: west.map(function (s) { return L.standKey(s); })
+  }), west, east);
+  assert.deepEqual(names(back.order), names(west));
+
+  var legacy = L.orderForVisit({
+    v: 2,
+    order: ["name:gamma", "name:alpha"],
+    visited: [],
+    started: false
+  }, west, east);
+  assert.equal(legacy.custom, true);
+  assert.deepEqual(names(legacy.order), ["Gamma", "Alpha", "Mini Barn Market", "Beta"]);
+  assert.equal(L.TOUR_KEY, "fstv-crawl-2026-v2");
+});

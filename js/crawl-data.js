@@ -5,7 +5,8 @@
  * crawl is data/crawl2026.json, unless the private lineup is available.
  * That lineup is the Netlify env var CRAWL2026_LINEUP, served by
  * /.netlify/functions/crawl-lineup. The public page does not ask for it
- * while showStands is false. The private preview does. A gitignored
+ * while showStands is false. The private preview does. West start and
+ * East start then order whichever list loaded. A gitignored
  * data/crawl2026-lineup.local.json is the same list on a laptop.
  *
  * Keep LIVE and FALLBACK in step with js/map.js. This page must not grow a
@@ -75,6 +76,14 @@
         logic.applyHideHours(result.matched, config.hideHours);
         var count = config.participantCount;
         if (typeof count !== "number" || !isFinite(count)) count = participants.length;
+        function startName(list) {
+          var s = list && list[0];
+          return s ? (s.crawlName || s.name || "") : "";
+        }
+        var westSpec = logic.routeSpec(config, "west");
+        var eastSpec = logic.routeSpec(config, "east");
+        var west = logic.routeForStart(result.matched, config, "west");
+        var east = logic.routeForStart(result.matched, config, "east");
         return {
           placeholder: config.placeholder !== false,
           date: config.date || "",
@@ -87,8 +96,13 @@
           tourOpensAt: config.tourOpensAt || "",
           participantCount: count,
           source: feed.source,
-          matched: logic.pinFirst(result.matched, config.firstStop),
-          route: logic.routeFromFirst(result.matched, config.firstStop),
+          orders: { west: west, east: east },
+          routeChoices: [
+            { id: "west", label: westSpec.label, startName: startName(west) },
+            { id: "east", label: eastSpec.label, startName: startName(east) }
+          ],
+          matched: west,
+          route: west,
           missing: result.missing
         };
       });
