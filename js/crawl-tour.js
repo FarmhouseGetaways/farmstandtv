@@ -1090,9 +1090,41 @@
         : "That was the last stand.";
     }
     if (el.celNext) el.celNext.textContent = nxt ? "On to the next stand" : "Done";
+    paintStamp(stand);
     openCelebrate();
+    pressStamp();
+    if (!reduced) {
+      try { if (navigator.vibrate) navigator.vibrate(16); } catch (e) { /* no haptic */ }
+    }
     render();
     refreshRoute();
+  }
+
+  function stampNode() {
+    return document.querySelector("#celebrate .stamp");
+  }
+
+  function paintStamp(stand) {
+    var node = stampNode();
+    if (!node || !window.CrawlLogic || !CrawlLogic.stampMarkup) return;
+    node.classList.remove("is-pressed");
+    node.innerHTML = CrawlLogic.stampMarkup(stand, { id: "arrive" });
+    node.classList.toggle("has-logo", !!CrawlLogic.standLogo(stand));
+    var img = node.querySelector("image");
+    if (!img) return;
+    img.addEventListener("error", function () {
+      node.innerHTML = CrawlLogic.stampMarkup(stand, { id: "arrive", forceName: true });
+      node.classList.remove("has-logo");
+      pressStamp();
+    });
+  }
+
+  function pressStamp() {
+    var node = stampNode();
+    if (!node || reduced) return;
+    node.classList.remove("is-pressed");
+    void node.offsetWidth;
+    node.classList.add("is-pressed");
   }
 
   function openCelebrate() {
@@ -1301,8 +1333,12 @@
         var cls = isVis(s) ? "is-on" : (isSkipped(s) ? "is-skip" : "");
         var word = isVis(s) ? "Stamped." : (isSkipped(s) ? "Skipped." : "");
         var label = shown(s) + (word ? ". " + word : ".");
+        var mini = isVis(s) && window.CrawlLogic && CrawlLogic.stampMarkup
+          ? '<span class="stamp-mini" aria-hidden="true">' +
+            CrawlLogic.stampMarkup(s, { id: "slot" + i, mini: true }) + "</span>"
+          : "";
         marks += '<span class="stamp-mark ' + cls + '" role="img" aria-label="' + esc(label) + '">' +
-          '<span class="stamp-num" aria-hidden="true">' + (i + 1) + "</span></span>";
+          '<span class="stamp-num" aria-hidden="true">' + (i + 1) + "</span>" + mini + "</span>";
       });
       dots.innerHTML = marks;
     }
