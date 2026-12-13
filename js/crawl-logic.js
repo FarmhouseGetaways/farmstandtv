@@ -1009,7 +1009,7 @@
     if ((step && step.type === "arrive") || (progress.distanceToEnd <= NAV_ARRIVE_M && route.standName)) {
       if (route.standName && !spoken.arrive) {
         spoken.arrive = 1;
-        out.push({ id: "arrive", text: "Arriving at " + route.standName + "." });
+        out.push({ id: "arrive", text: arrivalLine(route.standName, route.sells) });
       }
       return out;
     }
@@ -1178,6 +1178,183 @@
     ];
   }
 
+  function displayName(stand) {
+    if (!stand) return "";
+    if (stand.stampName) return String(stand.stampName).trim();
+    return String(stand.crawlName || stand.name || "").trim();
+  }
+
+  function spokenDistance(meters) {
+    if (meters == null || !isFinite(meters) || meters < 40) return "";
+    var miles = meters / 1609.344;
+    if (miles < 0.1) {
+      var feet = Math.round(meters * 3.28084 / 50) * 50;
+      if (feet < 100) feet = 100;
+      return feet + " feet";
+    }
+    if (miles < 0.75) return "half a mile";
+    if (miles < 1.4) return "a mile";
+    var whole = Math.round(miles);
+    if (Math.abs(miles - whole) < 0.15) return whole + (whole === 1 ? " mile" : " miles");
+    return (Math.round(miles * 10) / 10).toFixed(1) + " miles";
+  }
+
+  function welcomeLine(standName, meters) {
+    var name = String(standName || "").trim() || "the first stop";
+    var line = "Welcome to the Ramona Farm Stand Christmas Crawl! Your first stop is " + name;
+    var dist = spokenDistance(meters);
+    if (dist) line += ", about " + dist + " away";
+    return line + ". Let's go!";
+  }
+
+  function arrivalLine(standName, sells) {
+    var name = String(standName || "").trim() || "this stand";
+    var line = "You've arrived at " + name + "!";
+    var about = String(sells || "").replace(/\s+/g, " ").trim();
+    if (!about) return line + " Enjoy your visit!";
+    if (/[.!?]$/.test(about)) return line + " " + about;
+    about = about.charAt(0).toLowerCase() + about.slice(1);
+    return line + " They've got " + about + ".";
+  }
+
+  function stampSpeech(nextName, meters) {
+    var name = String(nextName || "").trim();
+    if (!name) {
+      return "That's every stop! Thanks for joining the Ramona Farm Stand Christmas Crawl. Merry Christmas!";
+    }
+    var dist = spokenDistance(meters);
+    if (dist) return "Stamped! Next up is " + name + ", about " + dist + " away.";
+    return "Stamped! Next up is " + name + ".";
+  }
+
+  /* iPhone Safari only speaks if cancel(), resume(), and speak() run
+     inside the tap, in that order, before any await. The utterance has
+     to stay referenced or the phone throws it away. resume() every few
+     seconds keeps a long line from dying at the 15 second mark. */
+  function createSpeaker(synth, Utterance, hooks) {
+    hooks = hooks || {};
+    var queue = [];
+    var held = [];
+    var speaking = false;
+    var heard = false;
+    var resumeTimer = null;
+    var watchTimer = null;
+
+    function later(fn, ms) {
+      if (hooks.setTimeout) return hooks.setTimeout(fn, ms);
+      var id = setTimeout(fn, ms);
+      if (id && id.unref) id.unref();
+      return id;
+    }
+    function forget(id) {
+      if (id == null) return;
+      if (hooks.clearTimeout) hooks.clearTimeout(id);
+      else clearTimeout(id);
+    }
+    function every(fn, ms) {
+      if (hooks.setInterval) return hooks.setInterval(fn, ms);
+      var id = setInterval(fn, ms);
+      if (id && id.unref) id.unref();
+      return id;
+    }
+    function stopEvery(id) {
+      if (id == null) return;
+      if (hooks.clearInterval) hooks.clearInterval(id);
+      else clearInterval(id);
+    }
+    function voices() {
+      try { return (synth && synth.getVoices && synth.getVoices()) || []; }
+      catch (e) { return []; }
+    }
+    function pickVoice() {
+      var list = voices();
+      var i, en = null;
+      for (i = 0; i < list.length; i++) {
+        var lang = String(list[i].lang || "").replace("_", "-").toLowerCase();
+        if (lang === "en-us") return list[i];
+        if (!en && lang.indexOf("en") === 0) en = list[i];
+      }
+      return en;
+    }
+    function done(u) {
+      var i = held.indexOf(u);
+      if (i >= 0) held.splice(i, 1);
+      speaking = false;
+      stopEvery(resumeTimer);
+      resumeTimer = null;
+      if (queue.length) say(queue.shift(), false);
+    }
+    function say(text, gesture) {
+      if (!synth || typeof Utterance !== "function") return false;
+      var u = new Utterance(text);
+      u.lang = "en-US";
+      u.rate = 1;
+      u.pitch = 1;
+      var voice = pickVoice();
+      if (voice) u.voice = voice;
+      held.push(u);
+      u.onend = function () { done(u); };
+      u.onerror = function () { done(u); };
+      u.onstart = function () {
+        heard = true;
+        forget(watchTimer);
+        watchTimer = null;
+        if (hooks.onStart) hooks.onStart();
+      };
+      try {
+        if (gesture) {
+          if (synth.cancel) synth.cancel();
+          if (synth.resume) synth.resume();
+        } else if (synth.paused && synth.resume) {
+          synth.resume();
+        }
+        synth.speak(u);
+        speaking = true;
+        stopEvery(resumeTimer);
+        resumeTimer = every(function () {
+          try {
+            if (synth.resume && (synth.speaking || synth.pending || speaking)) synth.resume();
+          } catch (e) {}
+        }, 10000);
+        return true;
+      } catch (e) {
+        done(u);
+        return false;
+      }
+    }
+    function speak(text, opts) {
+      opts = opts || {};
+      if (!text) return false;
+      if (opts.gesture) {
+        queue.length = 0;
+        heard = false;
+        var ok = say(text, true);
+        forget(watchTimer);
+        watchTimer = later(function () {
+          watchTimer = null;
+          if (!heard && hooks.onNeedTap) hooks.onNeedTap();
+        }, 1500);
+        return ok;
+      }
+      queue.push(text);
+      if (!speaking) say(queue.shift(), false);
+      return true;
+    }
+    return {
+      speak: speak,
+      cancel: function () {
+        queue.length = 0;
+        speaking = false;
+        stopEvery(resumeTimer);
+        resumeTimer = null;
+        try { if (synth && synth.cancel) synth.cancel(); } catch (e) {}
+      },
+      preload: function () { voices(); },
+      pickVoice: pickVoice,
+      held: function () { return held.slice(); }
+    };
+  }
+
   function navBanner(progress, route) {
     if (!progress || !route) return null;
     var step = upcomingStep(route, progress) || {};
@@ -1248,6 +1425,12 @@
     routeCacheKey: routeCacheKey,
     cachedLeg: cachedLeg,
     routeAttemptPlan: routeAttemptPlan,
+    displayName: displayName,
+    spokenDistance: spokenDistance,
+    welcomeLine: welcomeLine,
+    arrivalLine: arrivalLine,
+    stampSpeech: stampSpeech,
+    createSpeaker: createSpeaker,
     navBanner: navBanner,
     navPrefs: navPrefs,
     haversine: haversine,
