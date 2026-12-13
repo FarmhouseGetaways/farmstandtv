@@ -536,3 +536,52 @@ test("turn prompts, off-route rerouting, and arrival follow the leg", function (
   assert.equal(L.navPrefs({ started: true }).nav, true);
   assert.equal(L.navPrefs({ started: true }).voice, true);
 });
+
+test("a directory logo is used in the stamp, and a stand without one falls back to the name", function () {
+  var logoStand = {
+    name: "Mini Barn Market",
+    crawlName: "Mini Barn Market",
+    url: "https://www.minibarnmarket.com/",
+    logo: "https://minibarnmarket.com/images/logo-fill.png"
+  };
+  var plain = { name: "Wild Hearts Bakery", url: "https://example.com/visit" };
+  assert.equal(L.standLogo(logoStand), "https://minibarnmarket.com/images/logo-fill.png");
+  assert.equal(L.standLogo({ name: "Photo", photoUrl: { url: "https://cdn.example.com/a.webp" } }), "https://cdn.example.com/a.webp");
+  assert.equal(L.standLogo({ name: "Local", image: "/images/logo.png" }), "/images/logo.png");
+  assert.equal(L.standLogo(plain), "");
+  assert.equal(L.standLogo({ name: "Bad", logo: "javascript:alert(1)" }), "");
+  assert.equal(L.standLogo({ name: "Slip", logo: "/images/../secret.png" }), "");
+  assert.equal(L.standLogo(null), "");
+
+  var withLogo = L.stampMarkup(logoStand, { id: "t1" });
+  assert.match(withLogo, /STAMPED/);
+  assert.match(withLogo, /MINI BARN MARKET/);
+  assert.match(withLogo, /CHRISTMAS CRAWL 2026/);
+  assert.match(withLogo, /logo-fill\.png/);
+  assert.equal(withLogo.indexOf("self-guided"), -1);
+  assert.equal(/\d+ stands/.test(withLogo), false);
+
+  var fallback = L.stampMarkup(plain, { id: "t2" });
+  assert.match(fallback, /STAMPED/);
+  assert.match(fallback, />Wild Hearts</);
+  assert.match(fallback, />Bakery</);
+  var coopInk = L.stampMarkup({ crawlName: "The Coop Farm Stand", name: "The Coop" }, { id: "coop" });
+  assert.match(coopInk, />The Coop</);
+  assert.match(coopInk, />Farm Stand</);
+  assert.equal(coopInk.indexOf(">The Coop Farm<"), -1);
+  assert.match(fallback, /CHRISTMAS CRAWL 2026/);
+  assert.equal(fallback.indexOf("<image"), -1);
+  assert.equal(fallback.indexOf("example.com"), -1);
+
+  var broken = L.stampMarkup(logoStand, { id: "t3", forceName: true });
+  assert.equal(broken.indexOf("<image"), -1);
+  assert.match(broken, />Mini Barn Market</);
+
+  var miniLogo = L.stampMarkup(logoStand, { id: "t4", mini: true });
+  var miniName = L.stampMarkup(plain, { id: "t5", mini: true });
+  assert.match(miniLogo, /<image /);
+  assert.equal(miniName.indexOf("<image"), -1);
+  assert.match(miniName, />WH</);
+  assert.equal(L.stampInitials("The Coop Farm Stand"), "CF");
+  assert.equal(L.stampInitials("Olive & Oak Bakery"), "OO");
+});

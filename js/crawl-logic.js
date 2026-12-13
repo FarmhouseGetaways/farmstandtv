@@ -548,6 +548,189 @@
       .replace(/"/g, "&quot;");
   }
 
+  /* A logo lives on the stand record from the directory (logo, image,
+     photo, and the same names with Url). A website address is not a logo.
+     Root-relative paths stay on this site. Anything else has to be http(s). */
+  var LOGO_KEYS = ["logo", "logoUrl", "image", "imageUrl", "photo", "photoUrl", "picture", "icon"];
+
+  function logoUrl(v) {
+    var u = String(v == null ? "" : v).trim();
+    if (!u || u.length > 500) return "";
+    if (u.charAt(0) === "/") {
+      if (u.indexOf("//") === 0 || u.indexOf("..") !== -1) return "";
+      if (/[\s<>"']/.test(u)) return "";
+      return u;
+    }
+    return safeUrl(u);
+  }
+
+  function standLogo(stand) {
+    if (!stand || typeof stand !== "object") return "";
+    var i;
+    for (i = 0; i < LOGO_KEYS.length; i++) {
+      var raw = stand[LOGO_KEYS[i]];
+      if (raw && typeof raw === "object") raw = raw.url || raw.src || raw.href || "";
+      var url = logoUrl(raw);
+      if (url) return url;
+    }
+    return "";
+  }
+
+  function stampInitials(name) {
+    var skip = { the: 1, and: 1, a: 1, of: 1, at: 1 };
+    var words = String(name || "").replace(/&/g, " and ").split(/[^A-Za-z0-9']+/).filter(function (w) {
+      return w && !skip[w.toLowerCase()];
+    });
+    if (!words.length) return "\u2605";
+    if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+    return (words[0].charAt(0) + words[1].charAt(0)).toUpperCase();
+  }
+
+  function breakPenalty(a, b) {
+    var p = Math.abs(a.length - b.length);
+    if (/[&]$/.test(a) || /^&/.test(b)) p += 12;
+    if (a.length > 16 || b.length > 16) p += 24;
+    return p;
+  }
+
+  function nameLines(name) {
+    var words = String(name || "").trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return ["Stamped"];
+    var full = words.join(" ");
+    if (full.length <= 16 || words.length === 1) return [full];
+    if (full.length <= 24) {
+      var best = 1;
+      var bestP = Infinity;
+      var i;
+      for (i = 1; i < words.length; i++) {
+        var p = breakPenalty(words.slice(0, i).join(" "), words.slice(i).join(" "));
+        if (p < bestP) { bestP = p; best = i; }
+      }
+      if (bestP < 20) return [words.slice(0, best).join(" "), words.slice(best).join(" ")];
+    }
+    var lines = [];
+    var cur = "";
+    words.forEach(function (w) {
+      var next = cur ? cur + " " + w : w;
+      if (cur && next.length > 14) { lines.push(cur); cur = w; }
+      else cur = next;
+    });
+    if (cur) lines.push(cur);
+    if (lines.length > 3) lines = [lines[0], lines[1], lines.slice(2).join(" ")];
+    return lines;
+  }
+
+  function rimSize(text) {
+    var n = String(text || "").length;
+    if (n > 34) return 8.5;
+    if (n > 26) return 10;
+    if (n > 18) return 11.5;
+    return 13;
+  }
+
+  function inkSeed(name) {
+    var s = String(name || "");
+    var n = 2;
+    var i;
+    for (i = 0; i < s.length; i++) n = (n + s.charCodeAt(i) * (i + 3)) % 40;
+    return n + 1;
+  }
+
+  /* Passport ink for one stop. The big arrival uses the stand name in
+     the middle when there is no logo. The stamp card uses mini: true,
+     initials in that same middle, so the slot still reads as a stamp. */
+  function stampMarkup(stand, opts) {
+    opts = opts || {};
+    var id = String(opts.id || "s").replace(/[^a-z0-9]/gi, "") || "s";
+    var name = String((stand && (stand.crawlName || stand.name)) || "").trim() || "This stop";
+    var logo = opts.forceName ? "" : standLogo(stand);
+    var mini = !!opts.mini;
+    var seed = inkSeed(name);
+    var top = logo ? name.toUpperCase() : "STAMPED";
+    var bottom = "CHRISTMAS CRAWL 2026";
+    var topPath = "arcT" + id;
+    var botPath = "arcB" + id;
+    var clip = "clip" + id;
+    var filter = "ink" + id;
+    var rings = mini
+      ? ""
+      : '<g filter="url(#' + filter + ')">';
+    rings +=
+      '<circle cx="100" cy="100" r="91" fill="none" stroke="#8E2432" stroke-width="3.4"/>' +
+      '<circle cx="100" cy="100" r="84.5" fill="none" stroke="#C6A15A" stroke-width="1.35"/>' +
+      '<circle cx="100" cy="100" r="80.5" fill="none" stroke="#8E2432" stroke-width="1.45" stroke-dasharray="1.2 2.4" opacity=".8"/>';
+    if (!mini) rings += "</g>";
+    var specks = "";
+    var i;
+    for (i = 0; i < 4; i++) {
+      var ang = ((seed * 17 + i * 83) % 360) * Math.PI / 180;
+      var rad = 93;
+      specks += '<circle cx="' + (100 + Math.cos(ang) * rad).toFixed(1) +
+        '" cy="' + (100 + Math.sin(ang) * rad).toFixed(1) +
+        '" r="' + (0.7 + (seed + i) % 3 * 0.3).toFixed(1) +
+        '" fill="#8E2432" opacity=".4"/>';
+    }
+    var rim = "";
+    if (!mini) {
+      rim =
+        '<path id="' + topPath + '" d="M 36,70 A 70,70 0 0 1 164,70" fill="none"/>' +
+        '<path id="' + botPath + '" d="M 32,132 A 78,78 0 0 0 168,132" fill="none"/>' +
+        '<text font-family="Karla, sans-serif" font-size="' + rimSize(top) +
+          '" font-weight="700" fill="#8E2432" letter-spacing="' + (top === "STAMPED" ? "3.2" : "1.1") + '">' +
+          '<textPath href="#' + topPath + '" startOffset="50%" text-anchor="middle">' +
+          escHtml(top) + "</textPath></text>" +
+        '<text font-family="Karla, sans-serif" font-size="9.25" font-weight="700" fill="#8E2432" letter-spacing=".4">' +
+          '<textPath href="#' + botPath + '" startOffset="50%" text-anchor="middle" textLength="168" lengthAdjust="spacing">' +
+          escHtml(bottom) + "</textPath></text>" +
+        '<text x="24" y="104" font-size="8" fill="#C6A15A" text-anchor="middle">\u2605</text>' +
+        '<text x="176" y="104" font-size="8" fill="#C6A15A" text-anchor="middle">\u2605</text>';
+    }
+    var core = "";
+    var logoBox = 0;
+    var logoCy = 100;
+    if (logo) {
+      logoBox = mini ? 86 : 62;
+      var yShift = mini ? 0 : -4;
+      logoCy = 100 + yShift;
+      var xy = 100 - logoBox / 2;
+      core =
+        '<image href="' + escHtml(logo) + '" x="' + xy + '" y="' + (logoCy - logoBox / 2) +
+        '" width="' + logoBox + '" height="' + logoBox + '" clip-path="url(#' + clip +
+        ')" preserveAspectRatio="xMidYMid slice"/>' +
+        '<circle cx="100" cy="' + logoCy + '" r="' + (logoBox / 2) +
+        '" fill="none" stroke="#8E2432" stroke-width="1.15" opacity=".7"/>';
+      if (!mini) {
+        core += '<text x="100" y="' + (logoCy + 6) + '" text-anchor="middle" font-family="Karla, sans-serif" font-size="14" font-weight="700" letter-spacing="2.8" fill="#8E2432" stroke="#F7F4EA" stroke-width="3" paint-order="stroke">STAMPED</text>';
+      }
+    } else if (mini) {
+      core = '<text x="100" y="108" text-anchor="middle" font-family="Georgia, serif" font-size="42" fill="#8E2432">' +
+        escHtml(stampInitials(name)) + "</text>";
+    } else {
+      var lines = nameLines(name);
+      var size = lines.length > 2 ? 15 : (lines.length > 1 ? 18 : 22);
+      var gap = size + 2;
+      var startY = 104 - ((lines.length - 1) * gap) / 2;
+      core = lines.map(function (line, n) {
+        return '<text x="100" y="' + (startY + n * gap).toFixed(1) +
+          '" text-anchor="middle" font-family="Instrument Serif, Georgia, serif" font-size="' + size +
+          '" fill="#8E2432">' + escHtml(line) + "</text>";
+      }).join("");
+    }
+    var clipY = logo ? logoCy : 100;
+    var clipR = logo ? logoBox / 2 : 1;
+    return '<svg class="ink-svg" viewBox="0 0 200 200" aria-hidden="true">' +
+      "<defs>" +
+      (mini ? "" :
+        '<filter id="' + filter + '" x="-8%" y="-8%" width="116%" height="116%">' +
+        '<feTurbulence type="fractalNoise" baseFrequency="0.045" numOctaves="2" seed="' + seed + '" result="n"/>' +
+        '<feDisplacementMap in="SourceGraphic" in2="n" scale="2.6" xChannelSelector="R" yChannelSelector="G"/>' +
+        "</filter>") +
+      '<clipPath id="' + clip + '"><circle cx="100" cy="' + clipY + '" r="' + clipR + '"/></clipPath>' +
+      "</defs>" +
+      rings + specks + rim + core +
+      "</svg>";
+  }
+
   function startToggleHtml(choices, activeId, caption) {
     var active = normalizeStart(activeId);
     var list = choices && choices.length ? choices : [
@@ -983,6 +1166,9 @@
     estimateSeconds: estimateSeconds,
     shouldArrive: shouldArrive,
     safeUrl: safeUrl,
+    standLogo: standLogo,
+    stampMarkup: stampMarkup,
+    stampInitials: stampInitials,
     telHref: telHref,
     previewBase: previewBase,
     standCountLine: standCountLine,
