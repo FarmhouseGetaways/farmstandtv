@@ -1085,7 +1085,42 @@
   }
 
   function shouldReroute(streak, sinceMs) {
-    return streak >= 3 && sinceMs >= 15000;
+    return streak >= 3 && sinceMs >= 20000;
+  }
+
+  function routeCacheKey(fromStand, toStand) {
+    function part(s) {
+      if (!s) return "";
+      return slugify(s.crawlName || s.name || "");
+    }
+    return part(fromStand) + "|" + part(toStand);
+  }
+
+  function cachedLeg(cache, fromStand, toStand) {
+    var routes = cache && cache.routes;
+    if (!routes) return null;
+    var hit = routes[routeCacheKey(fromStand, toStand)];
+    if (!hit || !hit.coords || hit.coords.length < 2) return null;
+    return {
+      coords: hit.coords,
+      meters: hit.meters,
+      seconds: hit.seconds,
+      steps: hit.steps || [],
+      standName: (toStand && (toStand.crawlName || toStand.name)) || "",
+      fallback: false,
+      cached: true
+    };
+  }
+
+  /* Live routing is only for a reroute or a leg we did not precompute.
+     The demo server, then the same call again, then the FOSSGIS server.
+     No key and no account. */
+  function routeAttemptPlan() {
+    return [
+      { provider: "osrm-demo", wait: 0 },
+      { provider: "osrm-demo", wait: 1000 },
+      { provider: "fossgis", wait: 2000 }
+    ];
   }
 
   function navBanner(progress, route) {
@@ -1155,6 +1190,9 @@
     routeProgress: routeProgress,
     offRouteStreak: offRouteStreak,
     shouldReroute: shouldReroute,
+    routeCacheKey: routeCacheKey,
+    cachedLeg: cachedLeg,
+    routeAttemptPlan: routeAttemptPlan,
     navBanner: navBanner,
     navPrefs: navPrefs,
     haversine: haversine,

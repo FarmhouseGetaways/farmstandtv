@@ -502,8 +502,8 @@ test("turn prompts, off-route rerouting, and arrival follow the leg", function (
   assert.equal(streak, 1);
   streak = L.offRouteStreak(streak, mid.offMeters, 12);
   streak = L.offRouteStreak(streak, mid.offMeters, 12);
-  assert.equal(L.shouldReroute(streak, 10000), false);
-  assert.equal(L.shouldReroute(streak, 15000), true);
+  assert.equal(L.shouldReroute(streak, 15000), false);
+  assert.equal(L.shouldReroute(streak, 20000), true);
   assert.equal(L.offRouteStreak(streak, 10, 10), 0);
 
   var parsed = L.parseOsrmRoute({
@@ -535,6 +535,32 @@ test("turn prompts, off-route rerouting, and arrival follow the leg", function (
   assert.equal(prefs.voice, false);
   assert.equal(L.navPrefs({ started: true }).nav, true);
   assert.equal(L.navPrefs({ started: true }).voice, true);
+});
+
+test("planned crawl legs are already saved, and a reroute waits its turn", function () {
+  var config = JSON.parse(readFileSync(join(root, "data/crawl2026.json"), "utf8"));
+  var cache = JSON.parse(readFileSync(join(root, "data/crawl-routes.json"), "utf8"));
+  var slugs = config.participants.map(function (p) { return L.slugify(p.name); });
+  function has(a, b) {
+    assert.ok(cache.routes[a + "|" + b], a + "|" + b);
+  }
+  var i;
+  for (i = 0; i < slugs.length - 1; i++) has(slugs[i], slugs[i + 1]);
+  for (i = slugs.length - 1; i > 0; i--) has(slugs[i], slugs[i - 1]);
+  for (i = 1; i < slugs.length; i++) has(slugs[0], slugs[i]);
+  assert.equal(JSON.stringify(cache).toLowerCase().indexOf("handlebar"), -1);
+  var leg = L.cachedLeg(cache,
+    { crawlName: "Mini Barn Market" },
+    { crawlName: "The Coop Farm Stand" });
+  assert.ok(leg.coords.length > 2);
+  assert.ok(leg.steps.length > 1);
+  assert.equal(leg.cached, true);
+  assert.equal(leg.standName, "The Coop Farm Stand");
+  var plan = L.routeAttemptPlan();
+  assert.deepEqual(plan.map(function (p) { return p.provider; }), ["osrm-demo", "osrm-demo", "fossgis"]);
+  assert.deepEqual(plan.map(function (p) { return p.wait; }), [0, 1000, 2000]);
+  var progress = L.routeProgress({ lat: leg.coords[0][0], lng: leg.coords[0][1] }, leg, null);
+  assert.ok(progress.distanceToEnd > 500);
 });
 
 test("a directory logo is used in the stamp, and a stand without one falls back to the name", function () {
