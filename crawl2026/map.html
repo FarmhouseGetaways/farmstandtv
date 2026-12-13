@@ -35,7 +35,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#7E1E2E">
 <link rel="stylesheet" href="/css/site.css?v=20261127b">
-<link rel="stylesheet" href="/css/crawl.css?v=20261213b">
+<link rel="stylesheet" href="/css/crawl.css?v=20261213c">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 </head>
 <body class="crawl crawl-tour tour-can-start">
@@ -61,6 +61,23 @@
 
 <main id="main" class="tour-app">
   <div class="tour-map">
+    <div id="nav-banner" class="nav-banner is-off" hidden>
+      <div class="nav-main">
+        <span id="nav-arrow" class="nav-arrow" aria-hidden="true">
+          <svg viewBox="0 0 48 48" width="56" height="56"><path fill="currentColor" d="M24 4l14 24h-9v16h-10V28h-9z"/></svg>
+        </span>
+        <div class="nav-copy">
+          <p id="nav-street" class="nav-street"></p>
+          <p id="nav-turn-dist" class="nav-turn-dist"></p>
+        </div>
+      </div>
+      <p id="nav-eta" class="nav-eta"></p>
+      <p class="nav-keep">Keep this page open on the screen for spoken directions.</p>
+      <div class="nav-actions">
+        <button type="button" id="nav-voice">Mute voice</button>
+        <button type="button" id="nav-end">End directions</button>
+      </div>
+    </div>
     <div id="crawlmap" role="region" aria-label="Christmas Crawl map"></div>
     <div id="tour-styles" class="tour-styles"></div>
   </div>
@@ -101,6 +118,7 @@
 
     <div class="tour-secondary">
       <button id="leg-skip" class="is-off" type="button">Skip this stop</button>
+      <button id="nav-resume" class="is-off" type="button">Guide me</button>
       <button id="btn-order" type="button">Change the order</button>
     </div>
 

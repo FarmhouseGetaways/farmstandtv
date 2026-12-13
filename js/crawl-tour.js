@@ -4,9 +4,11 @@
  * not keep its own stand list.
  *
  * The drive line comes from the public OSRM demo
- * (https://router.project-osrm.org). If that request fails, the line is
- * straight and we stay quiet about it — shoppers just tap Directions.
- * That button opens Google Maps, or Apple Maps on an iPhone or iPad.
+ * (https://router.project-osrm.org), driving profile, no API key.
+ * Turn-by-turn uses the same server with steps=true, and only when
+ * directions start, the next stop changes, or the driver leaves the line.
+ * If that request fails, the line is straight and we stay quiet about
+ * the streets. Directions still opens Apple Maps or Google Maps.
  *
  * Order, stamps, the West or East start, and whether the tour is
  * running are kept in localStorage under fstv-crawl-2026-v2 on this
@@ -78,6 +80,17 @@
     lastOrigin: null,
     lastFetchAt: 0,
     routedKey: "",
+    navOn: false,
+    voiceOn: true,
+    nav: null,
+    navProgress: null,
+    navSpoken: {},
+    navAlong: null,
+    offStreak: 0,
+    lastNavFetch: 0,
+    legLoading: false,
+    rerouting: false,
+    navZoomed: false,
     celebrating: false,
     waitTimer: null,
     firstStop: "",
@@ -92,6 +105,7 @@
   var liveLayers = [];
   var youGlide = 0;
   var routeToken = 0;
+  var navToken = 0;
   var fittedKey = "";
   var lastFit = null;
   var tileLayer = null;
@@ -191,7 +205,9 @@
         skipped: skipped,
         started: !!state.active,
         start: state.start,
-        custom: !!state.custom
+        custom: !!state.custom,
+        nav: !!state.navOn,
+        voice: state.voiceOn !== false
       })));
     } catch (e) { /* private mode, full disk — the tour still runs */ }
   }
@@ -480,6 +496,7 @@
   }
 
   function fitIfNew(coords, key) {
+    if (state.navOn) return;
     if (!state.follow || !state.map || !coords || !coords.length) return;
     if (fittedKey === key) return;
     fittedKey = key;
@@ -529,30 +546,35 @@
 
     var next = nextStop();
     if (state.active && state.user && next && CrawlLogic.located(next)) {
-      var straightMeters = CrawlLogic.haversine(state.user, next);
-      state.legRoute = {
-        meters: straightMeters,
-        seconds: CrawlLogic.estimateSeconds(straightMeters),
-        fromOsrm: false,
-        origin: { lat: state.user.lat, lng: state.user.lng }
-      };
-      state.routeIsStraight = true;
-      var bee = [[state.user.lat, state.user.lng], [next.lat, next.lng]];
-      drawLive(bee);
-      updateLegReadout();
-      fitIfNew(bee, keyOf(next) + ":bee");
-      state.lastOrigin = { lat: state.user.lat, lng: state.user.lng };
-      state.lastFetchAt = Date.now();
-      state.routedKey = keyOf(next);
-      osrm([state.user, next]).then(function (r) {
-        if (token !== routeToken) return;
-        r.origin = { lat: state.user.lat, lng: state.user.lng };
-        state.legRoute = r;
-        state.routeIsStraight = false;
-        drawLive(r.coords);
+      if (state.navOn) {
         updateLegReadout();
-        fitIfNew(r.coords, keyOf(next) + ":road");
-      }).catch(function () { /* the straight line is already on the map */ });
+        loadLeg("stop");
+      } else {
+        var straightMeters = CrawlLogic.haversine(state.user, next);
+        state.legRoute = {
+          meters: straightMeters,
+          seconds: CrawlLogic.estimateSeconds(straightMeters),
+          fromOsrm: false,
+          origin: { lat: state.user.lat, lng: state.user.lng }
+        };
+        state.routeIsStraight = true;
+        var bee = [[state.user.lat, state.user.lng], [next.lat, next.lng]];
+        drawLive(bee);
+        updateLegReadout();
+        fitIfNew(bee, keyOf(next) + ":bee");
+        state.lastOrigin = { lat: state.user.lat, lng: state.user.lng };
+        state.lastFetchAt = Date.now();
+        state.routedKey = keyOf(next);
+        osrm([state.user, next]).then(function (r) {
+          if (token !== routeToken) return;
+          r.origin = { lat: state.user.lat, lng: state.user.lng };
+          state.legRoute = r;
+          state.routeIsStraight = false;
+          drawLive(r.coords);
+          updateLegReadout();
+          fitIfNew(r.coords, keyOf(next) + ":road");
+        }).catch(function () { /* the straight line is already on the map */ });
+      }
     } else {
       state.legRoute = null;
       state.routeIsStraight = false;
@@ -579,13 +601,14 @@
     }
   }
 
-  function osrm(points) {
+  function osrm(points, withSteps) {
     var path = points.map(function (p) {
       return p.lng.toFixed(5) + "," + p.lat.toFixed(5);
     }).join(";");
+    var q = "?overview=full&geometries=geojson" + (withSteps ? "&steps=true" : "");
     var ctrl = typeof AbortController === "function" ? new AbortController() : null;
     var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 7000) : null;
-    return fetch(OSRM + path + "?overview=full&geometries=geojson", ctrl ? { signal: ctrl.signal } : undefined)
+    return fetch(OSRM + path + q, ctrl ? { signal: ctrl.signal } : undefined)
       .then(function (r) {
         if (timer) clearTimeout(timer);
         if (!r.ok) throw new Error("osrm");
@@ -601,18 +624,207 @@
           meters: route.distance,
           seconds: route.duration,
           fromOsrm: true,
-          cuts: (d.waypoints || []).map(function (w) { return w.waypoint_index; })
+          cuts: (d.waypoints || []).map(function (w) { return w.waypoint_index; }),
+          raw: route
         };
       });
   }
 
-  function maybeReroute() {
-    if (!state.active || !state.user) return;
+  function speak(text, opts) {
+    if (!text) return;
+    if ((!opts || !opts.force) && state.voiceOn === false) return;
+    var synth = window.speechSynthesis;
+    if (!synth || typeof window.SpeechSynthesisUtterance !== "function") return;
+    try {
+      synth.cancel();
+      var utter = new SpeechSynthesisUtterance(text);
+      utter.lang = "en-US";
+      utter.rate = 1;
+      synth.speak(utter);
+    } catch (e) { /* voice is a bonus; the banner still shows the turn */ }
+  }
+
+  function cancelSpeech() {
+    try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
+  }
+
+  function arrowAngle(modifier) {
+    if (modifier === "uturn") return 180;
+    if (modifier === "sharp left") return -135;
+    if (modifier === "left") return -90;
+    if (modifier === "slight left") return -40;
+    if (modifier === "sharp right") return 135;
+    if (modifier === "right") return 90;
+    if (modifier === "slight right") return 40;
+    return 0;
+  }
+
+  function renderNav() {
+    var banner = document.getElementById("nav-banner");
+    var guide = document.getElementById("nav-resume");
+    document.body.classList.toggle("nav-on", !!(state.navOn && state.active));
+    if (guide) guide.classList.toggle("is-off", !(state.active && !state.navOn));
+    if (!banner) return;
+    if (!state.navOn || !state.active) {
+      banner.hidden = true;
+      banner.classList.add("is-off");
+      return;
+    }
+    banner.hidden = false;
+    banner.classList.remove("is-off");
+    var holdReroute = state.rerouting || (state.rerouteUntil && Date.now() < state.rerouteUntil);
+    var street = document.getElementById("nav-street");
+    var dist = document.getElementById("nav-turn-dist");
+    var eta = document.getElementById("nav-eta");
+    var arrow = document.getElementById("nav-arrow");
+    var voiceBtn = document.getElementById("nav-voice");
+    if (voiceBtn) voiceBtn.textContent = state.voiceOn === false ? "Turn voice on" : "Mute voice";
+    if (holdReroute) {
+      banner.classList.add("is-rerouting");
+      if (street) street.textContent = "Rerouting";
+      if (dist) dist.textContent = "Finding a new way.";
+      if (arrow) arrow.style.transform = "";
+      if (eta) eta.textContent = "";
+      return;
+    }
+    banner.classList.remove("is-rerouting");
+    var card = CrawlLogic.navBanner(state.navProgress, state.nav);
+    if (!card) {
+      if (street) street.textContent = "Finding the way";
+      if (dist) dist.textContent = "";
+      if (eta) eta.textContent = "";
+      return;
+    }
+    if (arrow) {
+      var svg = arrow.querySelector("svg");
+      if (svg) svg.style.transform = "rotate(" + arrowAngle(card.modifier) + "deg)";
+    }
+    if (street) street.textContent = card.arriving ? "Arriving" : card.street;
+    if (dist) {
+      dist.textContent = card.arriving
+        ? (state.nav && state.nav.standName ? state.nav.standName : "")
+        : CrawlLogic.formatMiles(card.distance);
+    }
+    if (eta && state.nav) {
+      var left = state.navProgress ? state.navProgress.distanceToEnd : state.nav.meters;
+      var ratio = state.nav.meters > 1 ? left / state.nav.meters : 1;
+      var seconds = state.nav.seconds * ratio;
+      var stand = state.nav.standName || "the stop";
+      eta.textContent = CrawlLogic.formatMiles(left) + " \u00b7 " + CrawlLogic.formatEta(seconds) + " to " + stand;
+    }
+  }
+
+  function applyNavProgress() {
+    if (!state.nav || !state.user || state.nav.fallback) {
+      if (state.nav && state.nav.fallback && state.user) {
+        var dest = state.nav.coords && state.nav.coords[1];
+        var dist = dest ? CrawlLogic.haversine(state.user, { lat: dest[0], lng: dest[1] }) : null;
+        state.navProgress = {
+          stepIndex: 0,
+          offMeters: 0,
+          along: 0,
+          distanceToManeuver: dist,
+          distanceToEnd: dist,
+          total: dist
+        };
+      }
+      return;
+    }
+    state.navProgress = CrawlLogic.routeProgress(state.user, state.nav, state.navAlong);
+    state.navAlong = state.navProgress.along;
+  }
+
+  function speakDue(includeDepart) {
+    if (!state.nav || !state.navProgress) return;
+    if (includeDepart && !state.navSpoken.depart) {
+      state.navSpoken.depart = 1;
+      speak(state.nav.fallback
+        ? "Head toward " + (state.nav.standName || "the next stop") + "."
+        : CrawlLogic.departPrompt(state.nav));
+      return;
+    }
+    var prompts = CrawlLogic.duePrompts(state.navProgress, state.nav, state.navSpoken);
+    if (prompts.length) speak(prompts[0].text);
+  }
+
+  function straightNav(next) {
+    var meters = CrawlLogic.haversine(state.user, next);
+    return {
+      fallback: true,
+      coords: [[state.user.lat, state.user.lng], [next.lat, next.lng]],
+      meters: meters,
+      seconds: CrawlLogic.estimateSeconds(meters),
+      steps: [],
+      standName: shown(next)
+    };
+  }
+
+  function loadLeg(reason) {
     var next = nextStop();
-    var key = next ? keyOf(next) : "";
-    var moved = state.lastOrigin ? CrawlLogic.haversine(state.lastOrigin, state.user) : Infinity;
-    var wait = Date.now() - (state.lastFetchAt || 0);
-    if (key !== state.routedKey || (moved > 200 && wait > 12000)) refreshRoute();
+    if (!state.navOn || !state.active || !state.user || !next || !CrawlLogic.located(next)) return;
+    var key = keyOf(next);
+    if (reason !== "reroute" && state.nav && state.routedKey === key) return;
+    if (reason === "reroute" && Date.now() - (state.lastNavFetch || 0) < 15000) return;
+    if (state.legLoading && state.routedKey === key && reason !== "reroute") return;
+    var token = ++navToken;
+    state.legLoading = true;
+    state.lastNavFetch = Date.now();
+    state.routedKey = key;
+    state.rerouting = reason === "reroute";
+    if (state.rerouting) state.rerouteUntil = Date.now() + 1200;
+    renderNav();
+    osrm([state.user, next], true).then(function (r) {
+      if (token !== navToken) return;
+      state.legLoading = false;
+      state.rerouting = false;
+      var parsed = CrawlLogic.parseOsrmRoute(r.raw, shown(next));
+      parsed.fallback = false;
+      state.nav = parsed;
+      state.navSpoken = {};
+      state.navAlong = null;
+      state.offStreak = 0;
+      state.navZoomed = false;
+      applyNavProgress();
+      drawLive(parsed.coords);
+      speakDue(true);
+      renderNav();
+      if (state.rerouteUntil && state.rerouteUntil > Date.now()) {
+        setTimeout(renderNav, state.rerouteUntil - Date.now() + 30);
+      }
+      followDriver();
+    }).catch(function () {
+      if (token !== navToken) return;
+      state.legLoading = false;
+      state.rerouting = false;
+      state.nav = straightNav(next);
+      state.navSpoken = {};
+      state.navAlong = null;
+      state.offStreak = 0;
+      applyNavProgress();
+      drawLive(state.nav.coords);
+      speakDue(true);
+      renderNav();
+    });
+  }
+
+  function maybeReroute() {
+    if (!state.active || !state.navOn || !state.user || !state.nav || state.nav.fallback || state.rerouting) return;
+    if (!state.navProgress) return;
+    state.offStreak = CrawlLogic.offRouteStreak(state.offStreak, state.navProgress.offMeters, state.user.accuracy);
+    if (!CrawlLogic.shouldReroute(state.offStreak, Date.now() - (state.lastNavFetch || 0))) return;
+    state.offStreak = 0;
+    speak("Rerouting.");
+    loadLeg("reroute");
+  }
+
+  function followDriver() {
+    if (!state.follow || !state.map || !state.user || !state.navOn) return;
+    var z = state.map.getZoom();
+    if (!state.navZoomed || z < 15) {
+      z = 16;
+      state.navZoomed = true;
+    }
+    state.map.setView([state.user.lat, state.user.lng], z, { animate: !reduced });
   }
 
   function followEdge() {
@@ -652,9 +864,20 @@
     showHere(false);
     drawUser();
     updateLegReadout();
-    maybeReroute();
     maybeArrive();
-    followEdge();
+    if (state.navOn && !state.legLoading) {
+      var target = nextStop();
+      if (!state.nav || !target || state.routedKey !== keyOf(target)) loadLeg("start");
+    }
+    applyNavProgress();
+    if (state.navOn) {
+      maybeReroute();
+      if (!state.rerouting) speakDue(false);
+      renderNav();
+      followDriver();
+    } else {
+      followEdge();
+    }
   }
 
   function showHere(on) {
@@ -798,6 +1021,7 @@
     if (state.watchId == null) armWatch();
     render();
     refreshRoute();
+    if (state.navOn) loadLeg("start");
   }
 
   function stopWatch() {
@@ -811,6 +1035,8 @@
 
   function endTour() {
     state.active = false;
+    state.navOn = false;
+    cancelSpeech();
     stopWatch();
     save();
     setStatus("Tour paused.");
@@ -1190,6 +1416,30 @@
     paintPaused(geo.banner(Date.now(), state.active && !done));
 
     renderMarkers();
+    renderNav();
+  }
+
+  function beginTour() {
+    state.navOn = true;
+    speak("Directions are on. Keep this page open.", { force: true });
+    startWatch();
+  }
+
+  function endNav() {
+    state.navOn = false;
+    state.rerouting = false;
+    cancelSpeech();
+    save();
+    render();
+    refreshRoute();
+  }
+
+  function toggleVoice() {
+    state.voiceOn = state.voiceOn === false;
+    if (state.voiceOn) speak("Voice on.", { force: true });
+    else cancelSpeech();
+    save();
+    renderNav();
   }
 
   function bind() {
@@ -1218,7 +1468,13 @@
       foregroundAt = 0;
       restartWatch();
     });
-    if (el.start) el.start.addEventListener("click", startWatch);
+    if (el.start) el.start.addEventListener("click", beginTour);
+    var navVoice = document.getElementById("nav-voice");
+    var navEnd = document.getElementById("nav-end");
+    var navResume = document.getElementById("nav-resume");
+    if (navVoice) navVoice.addEventListener("click", toggleVoice);
+    if (navEnd) navEnd.addEventListener("click", endNav);
+    if (navResume) navResume.addEventListener("click", beginTour);
     if (el.end) el.end.addEventListener("click", endTour);
     if (el.skip) el.skip.addEventListener("click", skipStop);
     var hereBtn = document.getElementById("here-btn");
@@ -1528,6 +1784,9 @@
     }
     normalize();
     if (state.active && complete()) state.active = false;
+    var prefs = CrawlLogic.navPrefs(raw);
+    state.voiceOn = prefs.voice;
+    state.navOn = !!(state.active && prefs.nav);
     initMap();
     bind();
     render();
@@ -1537,7 +1796,7 @@
     /* ?start=1 comes from the big button. Begin at once so they are not
        asked to tap Start a second time. */
     if (tourAllowed && /[?&]start=1(?:&|$)/.test(location.search)) {
-      if (!complete()) startWatch();
+      if (!complete()) beginTour();
       try { history.replaceState(null, "", location.pathname + location.hash); } catch (e) { /* keep the query */ }
     }
   }

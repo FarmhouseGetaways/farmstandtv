@@ -530,7 +530,9 @@
       skipped: change.skipped != null ? change.skipped : (base.skipped || []),
       started: change.started != null ? !!change.started : !!base.started,
       start: start === "east" ? "east" : "west",
-      custom: custom
+      custom: custom,
+      nav: change.nav != null ? !!change.nav : !!base.nav,
+      voice: change.voice != null ? change.voice !== false : base.voice !== false
     };
   }
 
@@ -679,6 +681,258 @@
     };
   }
 
+  /* Turn-by-turn cues for one driving leg. Distances are meters.
+     Half a mile and 500 feet are the early calls on a rural road.
+     The "now" call is the turn itself. Arriving is the stand, not a street. */
+  var NAV_FAR_M = 805;
+  var NAV_NEAR_M = 152;
+  var NAV_NOW_M = 40;
+  var NAV_ARRIVE_M = 150;
+  var NAV_OFF_M = 65;
+
+  function roadName(name) {
+    var s = String(name || "").replace(/\s+/g, " ").trim();
+    if (!s) return "";
+    if (/handlebar/i.test(s)) return "";
+    return s;
+  }
+
+  function compassName(bearing) {
+    if (bearing == null || !isFinite(bearing)) return "";
+    var names = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"];
+    var i = Math.round((((bearing % 360) + 360) % 360) / 45) % 8;
+    return names[i];
+  }
+
+  function lowerFirst(s) {
+    if (!s) return "";
+    return s.charAt(0).toLowerCase() + s.slice(1);
+  }
+
+  function maneuverSpoken(step) {
+    if (!step) return false;
+    var type = step.type || "";
+    var mod = step.modifier || "";
+    if (type === "arrive" || type === "depart") return false;
+    if (type === "roundabout" || type === "rotary" || type === "exit roundabout") return true;
+    if (type === "continue" || type === "new name" || type === "notification") {
+      return mod && mod !== "straight";
+    }
+    if (!mod || mod === "straight") return false;
+    return true;
+  }
+
+  function turnClause(step) {
+    var name = roadName(step && step.name);
+    var onto = name ? " onto " + name : "";
+    var type = (step && step.type) || "";
+    var mod = (step && step.modifier) || "";
+    if (type === "roundabout" || type === "rotary" || type === "exit roundabout") {
+      return "Enter the roundabout" + onto;
+    }
+    if (mod === "uturn") return "Make a U-turn" + onto;
+    if (mod === "slight left") return "Bear left" + onto;
+    if (mod === "slight right") return "Bear right" + onto;
+    if (mod === "sharp left") return "Turn sharp left" + onto;
+    if (mod === "sharp right") return "Turn sharp right" + onto;
+    if (mod === "left") return "Turn left" + onto;
+    if (mod === "right") return "Turn right" + onto;
+    if (name) return "Continue on " + name;
+    return "Continue";
+  }
+
+  function departPrompt(route) {
+    var stand = route && route.standName ? route.standName : "the next stop";
+    var step = route && route.steps && route.steps[0];
+    if (!step || step.type !== "depart") return "Head toward " + stand + ".";
+    var name = roadName(step.name);
+    var dir = compassName(step.bearing);
+    if (dir && name) return "Head " + dir + " on " + name + ".";
+    if (name) return "Head out on " + name + ".";
+    if (dir) return "Head " + dir + " toward " + stand + ".";
+    return "Head toward " + stand + ".";
+  }
+
+  /* The step you are on already happened. The banner and the voice
+     describe the next maneuver, which is at the end of this step. */
+  function upcomingStep(route, progress) {
+    var steps = (route && route.steps) || [];
+    var cur = steps[progress.stepIndex];
+    if (!cur) return null;
+    if (cur.type === "arrive") return cur;
+    return steps[progress.stepIndex + 1] || cur;
+  }
+
+  function duePrompts(progress, route, spoken) {
+    var out = [];
+    if (!progress || !route) return out;
+    spoken = spoken || {};
+    var step = upcomingStep(route, progress);
+    if ((step && step.type === "arrive") || (progress.distanceToEnd <= NAV_ARRIVE_M && route.standName)) {
+      if (route.standName && !spoken.arrive) {
+        spoken.arrive = 1;
+        out.push({ id: "arrive", text: "Arriving at " + route.standName + "." });
+      }
+      return out;
+    }
+    if (!maneuverSpoken(step)) return out;
+    var base = String(progress.stepIndex + 1);
+    var d = progress.distanceToManeuver;
+    if (d > NAV_FAR_M + 120) spoken[base + ":far-arm"] = 1;
+    if (d > NAV_NEAR_M + 80) spoken[base + ":near-arm"] = 1;
+    function say(key, text) {
+      var id = base + ":" + key;
+      if (spoken[id]) return;
+      spoken[id] = 1;
+      out.push({ id: id, text: text });
+    }
+    var clause = turnClause(step);
+    if (d <= NAV_NOW_M) say("now", clause + ".");
+    else if (d <= NAV_NEAR_M && spoken[base + ":near-arm"]) {
+      say("near", "In about 500 feet, " + lowerFirst(clause) + ".");
+    } else if (d <= NAV_FAR_M && spoken[base + ":far-arm"]) {
+      say("far", "In about half a mile, " + lowerFirst(clause) + ".");
+    }
+    return out;
+  }
+
+  function parseOsrmRoute(route, standName) {
+    var steps = [];
+    var along = 0;
+    var legs = (route && route.legs) || [];
+    var li, si;
+    for (li = 0; li < legs.length; li++) {
+      var list = legs[li].steps || [];
+      for (si = 0; si < list.length; si++) {
+        var step = list[si];
+        var man = step.maneuver || {};
+        var loc = man.location || [null, null];
+        var dist = Number(step.distance) || 0;
+        steps.push({
+          type: man.type || "",
+          modifier: man.modifier || "",
+          name: step.name || "",
+          bearing: typeof man.bearing_after === "number" ? man.bearing_after : null,
+          lat: loc[1],
+          lng: loc[0],
+          distance: dist,
+          startM: along,
+          endM: along + dist
+        });
+        along += dist;
+      }
+    }
+    var raw = (route && route.geometry && route.geometry.coordinates) || [];
+    var coords = raw.map(function (c) { return [c[1], c[0]]; });
+    return {
+      coords: coords,
+      meters: Number(route && route.distance) || along,
+      seconds: Number(route && route.duration) || 0,
+      steps: steps,
+      standName: standName || ""
+    };
+  }
+
+  function projectPoint(p, a, b) {
+    var lat0 = ((p.lat + a.lat + b.lat) / 3) * Math.PI / 180;
+    var mLat = 111320;
+    var mLng = 111320 * Math.cos(lat0);
+    function xy(q) { return { x: q.lng * mLng, y: q.lat * mLat }; }
+    var P = xy(p);
+    var A = xy(a);
+    var B = xy(b);
+    var dx = B.x - A.x;
+    var dy = B.y - A.y;
+    var len2 = dx * dx + dy * dy;
+    var t = len2 ? ((P.x - A.x) * dx + (P.y - A.y) * dy) / len2 : 0;
+    if (t < 0) t = 0;
+    if (t > 1) t = 1;
+    var x = A.x + t * dx;
+    var y = A.y + t * dy;
+    var ddx = P.x - x;
+    var ddy = P.y - y;
+    return { meters: Math.sqrt(ddx * ddx + ddy * ddy), t: t, segMeters: Math.sqrt(len2) };
+  }
+
+  function routeProgress(user, route, hintAlong) {
+    var coords = (route && route.coords) || [];
+    var steps = (route && route.steps) || [];
+    if (!user || coords.length < 2) {
+      return { stepIndex: 0, offMeters: Infinity, along: 0, distanceToManeuver: 0, distanceToEnd: 0, total: 0 };
+    }
+    var best = null;
+    var traveled = 0;
+    var i;
+    for (i = 0; i < coords.length - 1; i++) {
+      var a = { lat: coords[i][0], lng: coords[i][1] };
+      var b = { lat: coords[i + 1][0], lng: coords[i + 1][1] };
+      var proj = projectPoint(user, a, b);
+      var along = traveled + proj.t * proj.segMeters;
+      var score = proj.meters;
+      if (hintAlong != null && isFinite(hintAlong)) score += Math.abs(along - hintAlong) * 0.015;
+      if (!best || score < best.score) {
+        best = { meters: proj.meters, along: along, score: score };
+      }
+      traveled += proj.segMeters;
+    }
+    var total = route.meters || traveled;
+    var alongM = best ? best.along : 0;
+    if (alongM > total) alongM = total;
+    var stepIndex = 0;
+    for (i = 0; i < steps.length; i++) {
+      stepIndex = i;
+      if (alongM < steps[i].endM - 0.5) break;
+    }
+    var step = steps[stepIndex];
+    var toTurn = step ? Math.max(0, step.endM - alongM) : 0;
+    return {
+      stepIndex: stepIndex,
+      offMeters: best ? best.meters : Infinity,
+      along: alongM,
+      distanceToManeuver: toTurn,
+      distanceToEnd: Math.max(0, total - alongM),
+      total: total
+    };
+  }
+
+  function offRouteStreak(streak, offMeters, accuracy) {
+    if (accuracy != null && isFinite(accuracy) && accuracy > 45) return streak || 0;
+    if (offMeters > NAV_OFF_M) return (streak || 0) + 1;
+    return 0;
+  }
+
+  function shouldReroute(streak, sinceMs) {
+    return streak >= 3 && sinceMs >= 15000;
+  }
+
+  function navBanner(progress, route) {
+    if (!progress || !route) return null;
+    var step = upcomingStep(route, progress) || {};
+    var street = roadName(step.name) || route.standName || "Next stop";
+    if (step.type === "arrive" || progress.distanceToEnd <= NAV_ARRIVE_M) {
+      return {
+        modifier: "straight",
+        street: route.standName || street,
+        distance: progress.distanceToEnd,
+        arriving: true
+      };
+    }
+    return {
+      modifier: step.modifier || "straight",
+      street: street,
+      distance: progress.distanceToManeuver,
+      arriving: false
+    };
+  }
+
+  function navPrefs(saved) {
+    var started = !!(saved && saved.started);
+    return {
+      nav: started && (!saved || saved.nav !== false),
+      voice: !saved || saved.voice !== false
+    };
+  }
+
   return {
     ARRIVE_METERS: ARRIVE_METERS,
     ACCURACY_CUTOFF: ACCURACY_CUTOFF,
@@ -705,6 +959,21 @@
     geoBackoffMs: geoBackoffMs,
     geoWatchOptions: geoWatchOptions,
     createGeoKeeper: createGeoKeeper,
+    NAV_FAR_M: NAV_FAR_M,
+    NAV_NEAR_M: NAV_NEAR_M,
+    NAV_NOW_M: NAV_NOW_M,
+    NAV_ARRIVE_M: NAV_ARRIVE_M,
+    NAV_OFF_M: NAV_OFF_M,
+    roadName: roadName,
+    departPrompt: departPrompt,
+    duePrompts: duePrompts,
+    turnClause: turnClause,
+    parseOsrmRoute: parseOsrmRoute,
+    routeProgress: routeProgress,
+    offRouteStreak: offRouteStreak,
+    shouldReroute: shouldReroute,
+    navBanner: navBanner,
+    navPrefs: navPrefs,
     haversine: haversine,
     bearing: bearing,
     optimizeOrder: optimizeOrder,
