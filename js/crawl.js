@@ -36,6 +36,144 @@
     return !!(CrawlLogic.previewBase() || CrawlLogic.tourUnlocked(pack));
   }
 
+  var toggleBound = false;
+  var LEDE_OPEN = "The Ramona Farm Stand Christmas Crawl is Saturday and Sunday, December 19 and 20, from 9 AM to 5 PM. Visit Ramona’s participating farm stands, all decorated for the holidays and stocked with local goodies. ";
+
+  function readTour() {
+    try {
+      var raw = localStorage.getItem(CrawlLogic.TOUR_KEY);
+      if (!raw) return null;
+      var saved = JSON.parse(raw);
+      if (!saved || saved.v !== 2) return null;
+      return saved;
+    } catch (e) { return null; }
+  }
+
+  function writeTour(patch) {
+    try {
+      localStorage.setItem(CrawlLogic.TOUR_KEY, JSON.stringify(CrawlLogic.mergeTourSave(readTour(), patch)));
+    } catch (e) {}
+  }
+
+  function standLabel(s) {
+    return s ? (s.crawlName || s.name || "") : "";
+  }
+
+  function renderLineup(pack) {
+    var west = (pack.orders && pack.orders.west) || pack.matched || [];
+    var east = (pack.orders && pack.orders.east) || west.slice().reverse();
+    var choice = CrawlLogic.orderForVisit(readTour(), west, east);
+    var choices = pack.routeChoices || [
+      { id: "west", label: "West start" },
+      { id: "east", label: "East start" }
+    ];
+    var canonical = (choice.start === "east" ? east : west)[0];
+    var box = document.getElementById("start-toggle");
+    if (box) {
+      box.hidden = false;
+      box.innerHTML = CrawlLogic.startToggleHtml(
+        choices,
+        choice.start,
+        CrawlLogic.startCaption(choice.custom, standLabel(canonical))
+      );
+    }
+    if (box && !toggleBound) {
+      toggleBound = true;
+      box.addEventListener("click", function (e) {
+        var btn = e.target.closest ? e.target.closest("[data-start]") : null;
+        if (!btn) return;
+        var which = btn.getAttribute("data-start") === "east" ? "east" : "west";
+        var route = which === "east" ? east : west;
+        writeTour({
+          start: which,
+          custom: false,
+          order: route.map(function (s) { return CrawlLogic.standKey(s); })
+        });
+        renderLineup(pack);
+      });
+    }
+
+    var first = choice.order[0];
+    var firstName = standLabel(first);
+    var lede = document.getElementById("crawl-lede");
+    if (lede) {
+      lede.textContent = LEDE_OPEN + (firstName
+        ? "The tour starts at " + firstName + "."
+        : "The tour starts at Mini Barn Market.");
+    }
+    var goNote = document.querySelector(".tour-go-note");
+    if (goNote) {
+      goNote.textContent = firstName
+        ? "The tour starts at " + firstName + "."
+        : "The tour starts at Mini Barn Market.";
+    }
+    var step = document.getElementById("how-step-1");
+    if (step) {
+      var hq = !first || CrawlLogic.isFirstStop(first, pack.firstStop || "mini-barn-market");
+      step.innerHTML = hq
+        ? "Mini Barn Market is crawl headquarters and your first stop.<br>December 19 or 20, 9 AM to 5 PM."
+        : "Mini Barn Market is crawl headquarters. Your first stop is " + esc(firstName) + ".<br>December 19 or 20, 9 AM to 5 PM.";
+    }
+
+    var ordered = choice.order;
+    var total = ordered.length + pack.missing.length;
+
+    function card(s, i, unmatched) {
+      var name = unmatched ? (s.name || String(s)) : (s.crawlName || s.name);
+      var bits = ['<li class="crawl-card' + (unmatched ? " crawl-unmatched" : "") + '">',
+        '<span class="crawl-num">' + (i + 1) + "</span>",
+        "<h3>" + esc(name) +
+          (!unmatched && s.ours ? ' <span class="fsrow-ours">Ours</span>' : "") + "</h3>"];
+      if (!unmatched && s.hours) bits.push('<p class="crawl-hours">' + esc(s.hours) + "</p>");
+      if (!unmatched && s.address) bits.push('<p class="crawl-addr">' + esc(s.address) + "</p>");
+      if (!unmatched && s.sells) bits.push('<p class="crawl-sells">' + esc(s.sells) + "</p>");
+      if (unmatched) bits.push('<p class="crawl-addr">Not on the map yet.</p>');
+      var links = [];
+      function add(href, label) {
+        var u = CrawlLogic.safeUrl(href);
+        if (!u) return;
+        if (links.some(function (x) { return x.u === u; })) return;
+        links.push({ u: u, label: label });
+      }
+      if (!unmatched && CrawlLogic.located(s)) {
+        bits.push('<p class="crawl-links">');
+        var mapBase = (CrawlLogic.previewBase() || "/crawl2026") + "/map";
+        bits.push('<a href="' + mapBase + '#' + esc(CrawlLogic.slugify(s.name)) + '">Show on the map</a>');
+      } else {
+        bits.push('<p class="crawl-links">');
+      }
+      var ig = unmatched ? (s.instagram || "") : (s.crawlInstagram || "");
+      if (ig) add("https://www.instagram.com/" + String(ig).replace(/^@/, "") + "/", "Instagram");
+      else if (!unmatched) add(s.instagram, "Instagram");
+      if (!unmatched) {
+        add(s.url, linkLabel(s.url || ""));
+        add(s.facebook, "Facebook");
+      }
+      links.forEach(function (l) {
+        bits.push('<a href="' + esc(l.u) + '" target="_blank" rel="noopener">' + esc(l.label) + "</a>");
+      });
+      if (!unmatched) {
+        var tel = CrawlLogic.telHref(s.phone);
+        if (tel) bits.push('<a href="' + esc(tel) + '">Call</a>');
+      }
+      bits.push("</p></li>");
+      return bits.join("");
+    }
+
+    if (!total) {
+      list.innerHTML = '<li class="crawl-empty">Refresh the page.</li>';
+    } else {
+      list.innerHTML = ordered.map(function (s, i) { return card(s, i, false); }).join("") +
+        pack.missing.map(function (m, i) {
+          var item = m && typeof m === "object" ? m : { name: String(m) };
+          return card(item, ordered.length + i, true);
+        }).join("");
+    }
+
+    var miss = document.getElementById("crawl-missing");
+    if (miss) miss.hidden = true;
+  }
+
   function show(pack) {
     fillFact("tbd-date", pack.date, "Coming soon");
     fillFact("tbd-time", pack.time, "Coming soon");
@@ -97,8 +235,6 @@
           io.observe(road);
         }
       }
-      var lede = document.getElementById("crawl-lede");
-      if (lede) lede.textContent = "The Ramona Farm Stand Christmas Crawl is Saturday and Sunday, December 19 and 20, from 9 AM to 5 PM. Visit Ramona’s participating farm stands, all decorated for the holidays and stocked with local goodies. The tour starts at Mini Barn Market.";
       if (link && allowed) link.href = (base || "/crawl2026") + "/map/?start=1";
     }
 
@@ -110,64 +246,7 @@
       });
     }
 
-    if (!open) return;
-
-    var total = pack.matched.length + pack.missing.length;
-
-    function card(s, i, unmatched) {
-      var name = unmatched ? (s.name || String(s)) : (s.crawlName || s.name);
-      var bits = ['<li class="crawl-card' + (unmatched ? " crawl-unmatched" : "") + '">',
-        '<span class="crawl-num">' + (i + 1) + "</span>",
-        "<h3>" + esc(name) +
-          (!unmatched && s.ours ? ' <span class="fsrow-ours">Ours</span>' : "") + "</h3>"];
-      if (!unmatched && s.hours) bits.push('<p class="crawl-hours">' + esc(s.hours) + "</p>");
-      if (!unmatched && s.address) bits.push('<p class="crawl-addr">' + esc(s.address) + "</p>");
-      if (!unmatched && s.sells) bits.push('<p class="crawl-sells">' + esc(s.sells) + "</p>");
-      if (unmatched) bits.push('<p class="crawl-addr">Not on the map yet.</p>');
-      var links = [];
-      function add(href, label) {
-        var u = CrawlLogic.safeUrl(href);
-        if (!u) return;
-        if (links.some(function (x) { return x.u === u; })) return;
-        links.push({ u: u, label: label });
-      }
-      if (!unmatched && CrawlLogic.located(s)) {
-        bits.push('<p class="crawl-links">');
-        var mapBase = (CrawlLogic.previewBase() || "/crawl2026") + "/map";
-        bits.push('<a href="' + mapBase + '#' + esc(CrawlLogic.slugify(s.name)) + '">Show on the map</a>');
-      } else {
-        bits.push('<p class="crawl-links">');
-      }
-      var ig = unmatched ? (s.instagram || "") : (s.crawlInstagram || "");
-      if (ig) add("https://www.instagram.com/" + String(ig).replace(/^@/, "") + "/", "Instagram");
-      else if (!unmatched) add(s.instagram, "Instagram");
-      if (!unmatched) {
-        add(s.url, linkLabel(s.url || ""));
-        add(s.facebook, "Facebook");
-      }
-      links.forEach(function (l) {
-        bits.push('<a href="' + esc(l.u) + '" target="_blank" rel="noopener">' + esc(l.label) + "</a>");
-      });
-      if (!unmatched) {
-        var tel = CrawlLogic.telHref(s.phone);
-        if (tel) bits.push('<a href="' + esc(tel) + '">Call</a>');
-      }
-      bits.push("</p></li>");
-      return bits.join("");
-    }
-
-    if (!total) {
-      list.innerHTML = '<li class="crawl-empty">Refresh the page.</li>';
-    } else {
-      list.innerHTML = pack.matched.map(function (s, i) { return card(s, i, false); }).join("") +
-        pack.missing.map(function (m, i) {
-          var item = m && typeof m === "object" ? m : { name: String(m) };
-          return card(item, pack.matched.length + i, true);
-        }).join("");
-    }
-
-    var miss = document.getElementById("crawl-missing");
-    if (miss) miss.hidden = true;
+    if (open) renderLineup(pack);
   }
 
   function fail() {
