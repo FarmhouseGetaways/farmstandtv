@@ -63,6 +63,33 @@
     });
   }
 
+  /* A private lineup entry can carry its own logo. If it does not, use
+     the logo already stored on the public fallback for that same stand.
+     A shared handle is not enough. No logo means the stamp uses the name. */
+  function withFallbackLogo(entry, publicList, logic) {
+    if (!entry || typeof entry !== "object" || entry.logo) return entry;
+    var mine = [entry.name, entry.match].filter(Boolean);
+    if (!mine.length || !publicList || !logic.isFirstStop) return entry;
+    var i, j, k;
+    for (i = 0; i < publicList.length; i++) {
+      var p = publicList[i];
+      if (!p || !p.logo) continue;
+      var theirs = [p.name, p.match].filter(Boolean);
+      for (j = 0; j < mine.length; j++) {
+        for (k = 0; k < theirs.length; k++) {
+          if (logic.isFirstStop({ name: mine[j] }, theirs[k])) {
+            var copy = {};
+            var key;
+            for (key in entry) if (Object.prototype.hasOwnProperty.call(entry, key)) copy[key] = entry[key];
+            copy.logo = p.logo;
+            return copy;
+          }
+        }
+      }
+    }
+    return entry;
+  }
+
   function loadCrawl() {
     return Promise.all([fetchJSON(CONFIG, 8000), loadStands()]).then(function (pair) {
       var config = pair[0] || {};
@@ -71,7 +98,9 @@
       var preview = logic.previewBase && logic.previewBase();
       var allowPrivate = config.showStands === true || !!preview;
       return loadPrivateLineup(allowPrivate).then(function (privateList) {
-        var participants = privateList || config.participants || [];
+        var participants = privateList
+          ? privateList.map(function (entry) { return withFallbackLogo(entry, config.participants || [], logic); })
+          : (config.participants || []);
         var result = logic.matchParticipants(feed.stands, participants);
         logic.applyHideHours(result.matched, config.hideHours);
         var count = config.participantCount;

@@ -103,7 +103,8 @@
       "address": "3342 Main Street, Ramona, CA 92065",
       "hours": "Open: 24-7, 365",
       "phone": "760-870-5102",
-      "url": "https://www.ramonarefillery.com/"
+      "url": "https://www.ramonarefillery.com/",
+      "logo": "/images/stands/homestead-headquarters.webp"
     },
     {
       "name": "Indian Iron Farms",
@@ -112,7 +113,8 @@
       "address": "18333 Old Carousel Ranch Road, Ramona, CA 92065",
       "hours": "Open: Mon, Tue, Fri, Sat & Sun  11AM - 8PM",
       "phone": "619-368-6777",
-      "url": "http://www.indianironfarms.com"
+      "url": "http://www.indianironfarms.com",
+      "logo": "/images/stands/indian-iron-farms.webp"
     },
     {
       "name": "Indian Summer Farms",
@@ -153,7 +155,8 @@
       "address": "17111 Whirlwind Ln, Ramona, CA 92065",
       "hours": "Sunup to Sundown, every day of the year",
       "phone": "760-232-6999",
-      "url": "https://www.minibarnmarket.com/"
+      "url": "https://www.minibarnmarket.com/",
+      "logo": "/images/stands/mini-barn-market.webp"
     },
     {
       "name": "MMM Farmstand",
@@ -186,7 +189,8 @@
       "lng": -116.965934,
       "address": "16796 highland Valley Rd, Ramona, CA 92065",
       "hours": "Open: 24-7, 365",
-      "url": "https://www.instagram.com/radlivingranch"
+      "url": "https://www.instagram.com/radlivingranch",
+      "logo": "/images/stands/rad-living-ranch.webp"
     },
     {
       "name": "Ramona Beautiful Farm and Flowers",

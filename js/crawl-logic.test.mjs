@@ -141,6 +141,10 @@ test("the crawl lineup matches stands we already have an address for", function 
   found.matched.forEach(function (s) { assert.equal(L.located(s), true); });
   assert.equal(found.matched[1].crawlName, "The Coop Farm Stand");
   assert.equal(found.matched[1].name, "The Coop");
+  var barnLogo = found.matched.filter(function (s) { return s.name === "Mini Barn Market"; })[0];
+  assert.equal(barnLogo.logo, "/images/stands/mini-barn-market.webp");
+  var meyers = found.matched.filter(function (s) { return s.name === "Meyers Homestead"; })[0];
+  assert.equal(meyers.logo, "/images/stands/meyers-homestead.webp");
   assert.equal(found.matched[2].name, "Magnolia Ln Market");
   var shuffled = found.matched.slice().reverse();
   var pinned = L.pinFirst(shuffled, "mini-barn-market");
@@ -354,4 +358,352 @@ test("a dragged order sticks until West or East is tapped", function () {
   assert.equal(legacy.custom, true);
   assert.deepEqual(names(legacy.order), ["Gamma", "Alpha", "Mini Barn Market", "Beta"]);
   assert.equal(L.TOUR_KEY, "fstv-crawl-2026-v2");
+});
+
+test("sitting still does not expire the tour, and the status leaves the start line", function () {
+  var barn = { name: "Mini Barn Market", lat: 33.0217514, lng: -116.9316667 };
+  var coop = { name: "The Coop", lat: 33.05, lng: -116.9 };
+  var west = [barn, coop];
+  var east = [coop, barn];
+  var saved = L.mergeTourSave(null, {
+    start: "west",
+    custom: false,
+    started: true,
+    order: ["name:mini barn market", "name:the coop"],
+    visited: ["name:mini barn market"],
+    skipped: []
+  });
+  assert.equal(saved.expires, undefined);
+  assert.equal(saved.ttl, undefined);
+  var halfHourLater = L.resumeTour(saved, west, east);
+  assert.equal(halfHourLater.started, true);
+  assert.equal(halfHourLater.custom, false);
+  assert.equal(halfHourLater.visited["name:mini barn market"], true);
+  assert.equal(halfHourLater.order[0].name, "Mini Barn Market");
+  assert.equal(halfHourLater.order[1].name, "The Coop");
+  assert.equal(L.shouldArrive(L.haversine(barn, barn), 20), true);
+  assert.equal(L.tourProgressLine({
+    active: false, visited: 0, startName: "Mini Barn Market"
+  }), "Starting at Mini Barn Market");
+  assert.equal(L.tourProgressLine({
+    active: true, visited: 1, nextName: "The Coop", startName: "Mini Barn Market"
+  }), "Next stop, The Coop");
+  assert.equal(L.tourProgressLine({
+    active: true, visited: 0, nextName: "Mini Barn Market", startName: "Mini Barn Market"
+  }), "Next stop, Mini Barn Market");
+});
+
+function FakeGeo() {
+  var watchers = [];
+  var nextId = 1;
+  return {
+    watchPosition: function (ok, err, opts) {
+      var id = nextId++;
+      watchers.push({ id: id, ok: ok, err: err, opts: opts });
+      return id;
+    },
+    clearWatch: function (id) {
+      watchers = watchers.filter(function (w) { return w.id !== id; });
+    },
+    fail: function (code) {
+      watchers.slice().forEach(function (w) { w.err({ code: code }); });
+    },
+    count: function () { return watchers.length; },
+    options: function () { return watchers[0] && watchers[0].opts; }
+  };
+}
+
+/* Same decisions the tour page uses, driven by a fake geolocation. */
+function driveWatch(fake, keeper) {
+  var watchId = null;
+  var gen = 0;
+  var retries = [];
+  function arm(now) {
+    gen += 1;
+    var mine = gen;
+    if (watchId != null) fake.clearWatch(watchId);
+    keeper.noteArmed(now);
+    watchId = fake.watchPosition(function () {}, function (err) {
+      if (mine !== gen) return;
+      var decision = keeper.noteError(err.code);
+      if (decision.retry) retries.push(decision.wait);
+    }, L.geoWatchOptions());
+  }
+  return {
+    arm: arm,
+    retries: retries,
+    tick: function (now, visible) {
+      var decision = keeper.tick(now, visible, true);
+      if (decision.restart) arm(now);
+      return decision;
+    }
+  };
+}
+
+test("a stalled watch restarts on a backoff and a 20s watchdog, then asks for a tap", function () {
+  var opts = L.geoWatchOptions();
+  assert.equal(opts.enableHighAccuracy, true);
+  assert.equal(opts.maximumAge, 0);
+  assert.equal(opts.timeout, 60000);
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map(L.geoBackoffMs), [1000, 2000, 5000, 10000, 15000, 15000]);
+
+  var keeper = L.createGeoKeeper();
+  var fake = FakeGeo();
+  var drive = driveWatch(fake, keeper);
+  var t0 = 1000000;
+  drive.arm(t0);
+  assert.equal(fake.count(), 1);
+  assert.equal(fake.options().timeout, 60000);
+
+  fake.fail(3);
+  fake.fail(2);
+  assert.deepEqual(drive.retries, [1000, 2000]);
+
+  var early = drive.tick(t0 + 19000, true);
+  assert.equal(early.restart, false);
+  assert.equal(early.banner, "");
+  var again = drive.tick(t0 + 20000, true);
+  assert.equal(again.restart, true);
+  assert.equal(fake.count(), 1);
+  var hidden = keeper.tick(t0 + 50000, false, true);
+  assert.equal(hidden.restart, false);
+  var paused = drive.tick(t0 + 60000, true);
+  assert.equal(paused.banner, "paused");
+  assert.equal(paused.restart, true);
+
+  keeper.noteFix(t0 + 61000);
+  var moving = keeper.tick(t0 + 62000, true, true);
+  assert.equal(moving.banner, "");
+  assert.equal(moving.restart, false);
+
+  var denied = L.createGeoKeeper();
+  var no = denied.noteError(1);
+  assert.equal(no.retry, false);
+  assert.equal(no.denied, true);
+  assert.equal(denied.foreground().restart, false);
+  var stuck = denied.tick(t0 + 30 * 60 * 1000, true, true);
+  assert.equal(stuck.restart, false);
+  assert.equal(stuck.banner, "denied");
+  denied.allow();
+  assert.equal(denied.foreground().restart, true);
+});
+
+function eastOf(lat, lng, meters) {
+  var mLng = 111320 * Math.cos(lat * Math.PI / 180);
+  return { lat: lat, lng: lng + meters / mLng };
+}
+
+function northOf(lat, lng, meters) {
+  return { lat: lat + meters / 111320, lng: lng };
+}
+
+test("turn prompts, off-route rerouting, and arrival follow the leg", function () {
+  var lat = 33.02175;
+  var lng = -116.93167;
+  var origin = { lat: lat, lng: lng };
+  var corner = eastOf(lat, lng, 1600);
+  var dest = northOf(corner.lat, corner.lng, 400);
+  var coords = [];
+  var i;
+  for (i = 0; i <= 8; i++) {
+    var p = eastOf(lat, lng, 1600 * i / 8);
+    coords.push([p.lat, p.lng]);
+  }
+  for (i = 1; i <= 4; i++) {
+    var q = northOf(corner.lat, corner.lng, 400 * i / 4);
+    coords.push([q.lat, q.lng]);
+  }
+  var route = {
+    coords: coords,
+    meters: 2000,
+    seconds: 240,
+    standName: "The Coop Farm Stand",
+    steps: [
+      { type: "depart", modifier: "", name: "Whirlwind Lane", bearing: 90, distance: 1600, startM: 0, endM: 1600 },
+      { type: "turn", modifier: "left", name: "Dye Road", bearing: 0, distance: 400, startM: 1600, endM: 2000 },
+      { type: "arrive", modifier: "", name: "", bearing: null, distance: 0, startM: 2000, endM: 2000 }
+    ]
+  };
+  assert.equal(L.departPrompt(route), "Head east on Whirlwind Lane.");
+  assert.equal(L.roadName("Handlebar Road"), "");
+  assert.equal(L.turnClause({ type: "turn", modifier: "left", name: "Handlebar Road" }), "Turn left");
+
+  var spoken = {};
+  var said = [];
+  function at(eastM, northM) {
+    var user = northM
+      ? northOf(corner.lat, corner.lng, northM)
+      : eastOf(lat, lng, eastM);
+    var progress = L.routeProgress(user, route, null);
+    L.duePrompts(progress, route, spoken).forEach(function (p) { said.push(p.text); });
+    return progress;
+  }
+  var start = at(0, 0);
+  assert.ok(start.distanceToManeuver > 1400);
+  assert.deepEqual(said, []);
+  at(800, 0);
+  assert.deepEqual(said, ["In about half a mile, turn left onto Dye Road."]);
+  at(1450, 0);
+  assert.equal(said[1], "In about 500 feet, turn left onto Dye Road.");
+  at(1575, 0);
+  assert.equal(said[2], "Turn left onto Dye Road.");
+  var nearEnd = at(0, 320);
+  assert.ok(nearEnd.distanceToEnd < L.NAV_ARRIVE_M);
+  assert.equal(said[3], "Arriving at The Coop Farm Stand.");
+  at(0, 360);
+  assert.equal(said.length, 4);
+
+  var banner = L.navBanner(L.routeProgress(eastOf(lat, lng, 800), route, null), route);
+  assert.equal(banner.street, "Dye Road");
+  assert.equal(banner.modifier, "left");
+  assert.equal(banner.arriving, false);
+
+  var off = northOf(lat, lng, 90);
+  var mid = L.routeProgress(off, route, null);
+  assert.ok(mid.offMeters > L.NAV_OFF_M);
+  var streak = 0;
+  streak = L.offRouteStreak(streak, mid.offMeters, 10);
+  streak = L.offRouteStreak(streak, mid.offMeters, 80);
+  assert.equal(streak, 1);
+  streak = L.offRouteStreak(streak, mid.offMeters, 12);
+  streak = L.offRouteStreak(streak, mid.offMeters, 12);
+  assert.equal(L.shouldReroute(streak, 15000), false);
+  assert.equal(L.shouldReroute(streak, 20000), true);
+  assert.equal(L.offRouteStreak(streak, 10, 10), 0);
+
+  var parsed = L.parseOsrmRoute({
+    distance: 2000,
+    duration: 240,
+    geometry: { coordinates: coords.map(function (c) { return [c[1], c[0]]; }) },
+    legs: [{
+      steps: [
+        { distance: 1600, name: "Whirlwind Lane", maneuver: { type: "depart", location: [lng, lat], bearing_after: 90 } },
+        { distance: 400, name: "Dye Road", maneuver: { type: "turn", modifier: "left", location: [corner.lng, corner.lat], bearing_after: 0 } },
+        { distance: 0, name: "", maneuver: { type: "arrive", location: [dest.lng, dest.lat] } }
+      ]
+    }]
+  }, "The Coop Farm Stand");
+  assert.equal(parsed.steps.length, 3);
+  assert.equal(parsed.steps[1].modifier, "left");
+  assert.equal(parsed.standName, "The Coop Farm Stand");
+  assert.equal(parsed.coords[0][0], lat);
+
+  var saved = L.mergeTourSave({ v: 2, started: true, nav: true, voice: true, order: [], visited: [] }, {
+    nav: false,
+    voice: false
+  });
+  assert.equal(saved.nav, false);
+  assert.equal(saved.voice, false);
+  assert.equal(saved.started, true);
+  var prefs = L.navPrefs(saved);
+  assert.equal(prefs.nav, false);
+  assert.equal(prefs.voice, false);
+  assert.equal(L.navPrefs({ started: true }).nav, true);
+  assert.equal(L.navPrefs({ started: true }).voice, true);
+});
+
+test("planned crawl legs are already saved, and a reroute waits its turn", function () {
+  var config = JSON.parse(readFileSync(join(root, "data/crawl2026.json"), "utf8"));
+  var cache = JSON.parse(readFileSync(join(root, "data/crawl-routes.json"), "utf8"));
+  var slugs = config.participants.map(function (p) { return L.slugify(p.name); });
+  function has(a, b) {
+    assert.ok(cache.routes[a + "|" + b], a + "|" + b);
+  }
+  var i;
+  for (i = 0; i < slugs.length - 1; i++) has(slugs[i], slugs[i + 1]);
+  for (i = slugs.length - 1; i > 0; i--) has(slugs[i], slugs[i - 1]);
+  for (i = 1; i < slugs.length; i++) has(slugs[0], slugs[i]);
+  assert.equal(JSON.stringify(cache).toLowerCase().indexOf("handlebar"), -1);
+  var leg = L.cachedLeg(cache,
+    { crawlName: "Mini Barn Market" },
+    { crawlName: "The Coop Farm Stand" });
+  assert.ok(leg.coords.length > 2);
+  assert.ok(leg.steps.length > 1);
+  assert.equal(leg.cached, true);
+  assert.equal(leg.standName, "The Coop Farm Stand");
+  var plan = L.routeAttemptPlan();
+  assert.deepEqual(plan.map(function (p) { return p.provider; }), ["osrm-demo", "osrm-demo", "fossgis"]);
+  assert.deepEqual(plan.map(function (p) { return p.wait; }), [0, 1000, 2000]);
+  var progress = L.routeProgress({ lat: leg.coords[0][0], lng: leg.coords[0][1] }, leg, null);
+  assert.ok(progress.distanceToEnd > 500);
+});
+
+test("a directory logo is used in the stamp, and a stand without one falls back to the name", function () {
+  var logoStand = {
+    name: "Mini Barn Market",
+    crawlName: "Mini Barn Market",
+    url: "https://www.minibarnmarket.com/",
+    logo: "https://minibarnmarket.com/images/logo-fill.png"
+  };
+  var plain = { name: "Wild Hearts Bakery", url: "https://example.com/visit" };
+  assert.equal(L.standLogo(logoStand), "https://minibarnmarket.com/images/logo-fill.png");
+  assert.equal(L.standLogo({ name: "Photo", photoUrl: { url: "https://cdn.example.com/a.webp" } }), "https://cdn.example.com/a.webp");
+  assert.equal(L.standLogo({ name: "Local", image: "/images/logo.png" }), "/images/logo.png");
+  assert.equal(L.standLogo(plain), "");
+  assert.equal(L.standLogo({ name: "Bad", logo: "javascript:alert(1)" }), "");
+  assert.equal(L.standLogo({ name: "Slip", logo: "/images/../secret.png" }), "");
+  assert.equal(L.standLogo(null), "");
+
+  var withLogo = L.stampMarkup(logoStand, { id: "t1" });
+  assert.match(withLogo, /STAMPED/);
+  assert.match(withLogo, /MINI BARN MARKET/);
+  assert.match(withLogo, /CHRISTMAS CRAWL 2026/);
+  assert.match(withLogo, /logo-fill\.png/);
+  assert.match(withLogo, /fill="#F7F4EA"/);
+  var carried = L.matchParticipants(
+    [{ name: "Mini Barn Market" }],
+    [{ name: "Mini Barn Market", logo: "/images/stands/mini-barn-market.webp" }]
+  );
+  assert.equal(carried.matched[0].logo, "/images/stands/mini-barn-market.webp");
+  var kept = L.matchParticipants(
+    [{ name: "Mini Barn Market", logo: "/images/stands/keep.webp" }],
+    [{ name: "Mini Barn Market", logo: "/images/stands/other.webp" }]
+  );
+  assert.equal(kept.matched[0].logo, "/images/stands/keep.webp");
+  var bad = L.matchParticipants(
+    [{ name: "Mini Barn Market" }],
+    [{ name: "Mini Barn Market", logo: "javascript:alert(1)" }]
+  );
+  assert.equal(bad.matched[0].logo, undefined);
+  assert.equal(withLogo.indexOf("self-guided"), -1);
+  assert.equal(/\d+ stands/.test(withLogo), false);
+
+  var fallback = L.stampMarkup(plain, { id: "t2" });
+  assert.match(fallback, /STAMPED/);
+  assert.match(fallback, />Wild Hearts</);
+  assert.match(fallback, />Bakery</);
+  var coopInk = L.stampMarkup({ crawlName: "The Coop Farm Stand", name: "The Coop" }, { id: "coop" });
+  assert.match(coopInk, />The Coop</);
+  assert.match(coopInk, />Farm Stand</);
+  assert.equal(coopInk.indexOf(">The Coop Farm<"), -1);
+  assert.match(fallback, /CHRISTMAS CRAWL 2026/);
+  assert.equal(fallback.indexOf("<image"), -1);
+  assert.equal(fallback.indexOf("example.com"), -1);
+
+  var broken = L.stampMarkup(logoStand, { id: "t3", forceName: true });
+  assert.equal(broken.indexOf("<image"), -1);
+  assert.match(broken, />Mini Barn Market</);
+
+  var miniLogo = L.stampMarkup(logoStand, { id: "t4", mini: true });
+  var miniName = L.stampMarkup(plain, { id: "t5", mini: true });
+  assert.match(miniLogo, /<image /);
+  assert.equal(miniName.indexOf("<image"), -1);
+  assert.match(miniName, />WH</);
+  assert.equal(L.stampInitials("The Coop Farm Stand"), "CF");
+  assert.equal(L.stampInitials("Olive & Oak Bakery"), "OO");
+
+  var pinned = L.matchParticipants([], [{
+    name: "Second Stop",
+    lat: 33.04,
+    lng: -116.95,
+    logo: "/images/stands/second.webp"
+  }]);
+  assert.equal(pinned.matched[0].crawlOnly, true);
+  assert.equal(pinned.matched[0].logo, "/images/stands/second.webp");
+  assert.match(L.stampMarkup(pinned.matched[0], { id: "pin" }), /second\.webp/);
+  var bare = L.matchParticipants([], [{ name: "Second Stop", lat: 33.04, lng: -116.95 }]);
+  assert.equal(bare.matched[0].logo, undefined);
+  var bareInk = L.stampMarkup(bare.matched[0], { id: "bare" });
+  assert.equal(bareInk.indexOf("<image"), -1);
+  assert.match(bareInk, /Second Stop/);
 });

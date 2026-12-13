@@ -1,0 +1,122 @@
+/* Builds data/crawl-routes.json from the public OSRM demo.
+   One driving leg for each consecutive pair in the west order, each
+   consecutive pair in the east order, and from Mini Barn Market to
+   every other stand. Re-run this when the crawl lineup changes:
+
+     node tools/cache-crawl-routes.mjs
+*/
+import { createRequire } from "node:module";
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const require = createRequire(import.meta.url);
+const L = require("../js/crawl-logic.js");
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const DEMO = "https://router.project-osrm.org/route/v1/driving/";
+const FOSSGIS = "https://routing.openstreetmap.de/routed-car/route/v1/driving/";
+
+function round(n) {
+  return Math.round(n * 1e5) / 1e5;
+}
+
+function slug(stand) {
+  return L.slugify(stand.crawlName || stand.name || "");
+}
+
+function pairKey(a, b) {
+  return slug(a) + "|" + slug(b);
+}
+
+async function loadStands() {
+  try {
+    const res = await fetch("https://farmhousegetawaysapp.netlify.app/.netlify/functions/stands");
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.stands && data.stands.length) return data.stands;
+    }
+  } catch (e) { /* local file is the fallback */ }
+  const local = JSON.parse(readFileSync(join(root, "data/stands.json"), "utf8"));
+  return local.stands || [];
+}
+
+async function fetchLeg(from, to) {
+  const path = from.lng.toFixed(5) + "," + from.lat.toFixed(5) + ";" +
+    to.lng.toFixed(5) + "," + to.lat.toFixed(5);
+  const q = "?overview=full&geometries=geojson&steps=true";
+  let last = "no route";
+  for (const base of [DEMO, FOSSGIS]) {
+    try {
+      const res = await fetch(base + path + q);
+      if (!res.ok) { last = String(res.status); continue; }
+      const data = await res.json();
+      if (!data.routes || !data.routes[0]) { last = "empty"; continue; }
+      return L.parseOsrmRoute(data.routes[0], to.crawlName || to.name);
+    } catch (e) { last = e.message || "fail"; }
+  }
+  throw new Error(pairKey(from, to) + " " + last);
+}
+
+function compact(parsed) {
+  return {
+    meters: Math.round(parsed.meters),
+    seconds: Math.round(parsed.seconds),
+    coords: parsed.coords.map(function (c) { return [round(c[0]), round(c[1])]; }),
+    steps: parsed.steps.map(function (s) {
+      return {
+        type: s.type,
+        modifier: s.modifier,
+        name: L.roadName(s.name),
+        bearing: s.bearing,
+        lat: s.lat == null ? null : round(s.lat),
+        lng: s.lng == null ? null : round(s.lng),
+        distance: Math.round(s.distance),
+        startM: Math.round(s.startM),
+        endM: Math.round(s.endM)
+      };
+    })
+  };
+}
+
+function sleep(ms) {
+  return new Promise(function (r) { setTimeout(r, ms); });
+}
+
+const config = JSON.parse(readFileSync(join(root, "data/crawl2026.json"), "utf8"));
+const feed = await loadStands();
+const matched = L.matchParticipants(feed, config.participants).matched.filter(L.located);
+const west = L.routeForStart(matched, config, "west");
+const east = L.routeForStart(matched, config, "east");
+const barn = west.filter(function (s) { return L.isFirstStop(s, config.firstStop); })[0] || west[0];
+
+const pairs = [];
+const seen = {};
+function add(a, b) {
+  if (!a || !b || a === b) return;
+  const key = pairKey(a, b);
+  if (seen[key]) return;
+  seen[key] = 1;
+  pairs.push([a, b, key]);
+}
+function consecutive(list) {
+  for (let i = 0; i < list.length - 1; i++) add(list[i], list[i + 1]);
+}
+consecutive(west);
+consecutive(east);
+west.forEach(function (s) { if (s !== barn) add(barn, s); });
+
+const routes = {};
+for (let i = 0; i < pairs.length; i++) {
+  const pair = pairs[i];
+  process.stdout.write((i + 1) + "/" + pairs.length + " " + pair[2] + "\n");
+  routes[pair[2]] = compact(await fetchLeg(pair[0], pair[1]));
+  await sleep(250);
+}
+
+const out = {
+  note: "Precomputed driving legs for the Christmas Crawl. West pairs, east pairs, and Mini Barn Market to every other stand. Built by tools/cache-crawl-routes.mjs from the public driving server. Regenerate when the lineup changes. The page uses this file first and only calls a live router for a reroute or a leg that is not here.",
+  generated: new Date().toISOString().slice(0, 10),
+  routes: routes
+};
+writeFileSync(join(root, "data/crawl-routes.json"), JSON.stringify(out));
+process.stdout.write("wrote " + Object.keys(routes).length + " legs\n");

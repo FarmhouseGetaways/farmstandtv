@@ -79,14 +79,15 @@
         sells: String(entry.sells || "").trim(),
         phone: String(entry.phone || "").trim(),
         lat: entry.lat,
-        lng: entry.lng
+        lng: entry.lng,
+        logo: logoUrl(entry.logo)
       };
     }
     var raw = entry == null ? "" : String(entry).trim();
     return {
       name: raw, match: "", instagram: "",
       address: "", hours: "", sells: "", phone: "",
-      lat: null, lng: null
+      lat: null, lng: null, logo: ""
     };
   }
 
@@ -126,6 +127,7 @@
     if (!s.name) return null;
     if (bits.name) s.crawlName = bits.name;
     if (bits.instagram) s.crawlInstagram = bits.instagram;
+    if (bits.logo) s.logo = bits.logo;
     s.crawlOnly = true;
     return s;
   }
@@ -197,6 +199,10 @@
         if (bits.name) found.crawlName = bits.name;
         if (bits.instagram) found.crawlInstagram = bits.instagram;
         fillBlanks(found, bits);
+        /* The live directory does not carry logos. A logo on the crawl
+           entry, including one from the private lineup, fills that in
+           and never replaces one the directory already has. */
+        if (bits.logo && !standLogo(found)) found.logo = bits.logo;
         matched.push(found);
       }
     });
@@ -589,7 +595,9 @@
       skipped: change.skipped != null ? change.skipped : (base.skipped || []),
       started: change.started != null ? !!change.started : !!base.started,
       start: start === "east" ? "east" : "west",
-      custom: custom
+      custom: custom,
+      nav: change.nav != null ? !!change.nav : !!base.nav,
+      voice: change.voice != null ? change.voice !== false : base.voice !== false
     };
   }
 
@@ -603,6 +611,192 @@
     return String(s == null ? "" : s)
       .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  /* A logo lives on the stand record from the directory (logo, image,
+     photo, and the same names with Url). A website address is not a logo.
+     Root-relative paths stay on this site. Anything else has to be http(s). */
+  var LOGO_KEYS = ["logo", "logoUrl", "image", "imageUrl", "photo", "photoUrl", "picture", "icon"];
+
+  function logoUrl(v) {
+    var u = String(v == null ? "" : v).trim();
+    if (!u || u.length > 500) return "";
+    if (u.charAt(0) === "/") {
+      if (u.indexOf("//") === 0 || u.indexOf("..") !== -1) return "";
+      if (/[\s<>"']/.test(u)) return "";
+      return u;
+    }
+    return safeUrl(u);
+  }
+
+  function standLogo(stand) {
+    if (!stand || typeof stand !== "object") return "";
+    var i;
+    for (i = 0; i < LOGO_KEYS.length; i++) {
+      var raw = stand[LOGO_KEYS[i]];
+      if (raw && typeof raw === "object") raw = raw.url || raw.src || raw.href || "";
+      var url = logoUrl(raw);
+      if (url) return url;
+    }
+    return "";
+  }
+
+  function stampInitials(name) {
+    var skip = { the: 1, and: 1, a: 1, of: 1, at: 1 };
+    var words = String(name || "").replace(/&/g, " and ").split(/[^A-Za-z0-9']+/).filter(function (w) {
+      return w && !skip[w.toLowerCase()];
+    });
+    if (!words.length) return "\u2605";
+    if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+    return (words[0].charAt(0) + words[1].charAt(0)).toUpperCase();
+  }
+
+  function breakPenalty(a, b) {
+    var p = Math.abs(a.length - b.length);
+    if (/[&]$/.test(a) || /^&/.test(b)) p += 12;
+    if (a.length > 16 || b.length > 16) p += 24;
+    return p;
+  }
+
+  function nameLines(name) {
+    var words = String(name || "").trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return ["Stamped"];
+    var full = words.join(" ");
+    if (full.length <= 16 || words.length === 1) return [full];
+    if (full.length <= 24) {
+      var best = 1;
+      var bestP = Infinity;
+      var i;
+      for (i = 1; i < words.length; i++) {
+        var p = breakPenalty(words.slice(0, i).join(" "), words.slice(i).join(" "));
+        if (p < bestP) { bestP = p; best = i; }
+      }
+      if (bestP < 20) return [words.slice(0, best).join(" "), words.slice(best).join(" ")];
+    }
+    var lines = [];
+    var cur = "";
+    words.forEach(function (w) {
+      var next = cur ? cur + " " + w : w;
+      if (cur && next.length > 14) { lines.push(cur); cur = w; }
+      else cur = next;
+    });
+    if (cur) lines.push(cur);
+    if (lines.length > 3) lines = [lines[0], lines[1], lines.slice(2).join(" ")];
+    return lines;
+  }
+
+  function rimSize(text) {
+    var n = String(text || "").length;
+    if (n > 34) return 8.5;
+    if (n > 26) return 10;
+    if (n > 18) return 11.5;
+    return 13;
+  }
+
+  function inkSeed(name) {
+    var s = String(name || "");
+    var n = 2;
+    var i;
+    for (i = 0; i < s.length; i++) n = (n + s.charCodeAt(i) * (i + 3)) % 40;
+    return n + 1;
+  }
+
+  /* Passport ink for one stop. The big arrival uses the stand name in
+     the middle when there is no logo. The stamp card uses mini: true,
+     initials in that same middle, so the slot still reads as a stamp. */
+  function stampMarkup(stand, opts) {
+    opts = opts || {};
+    var id = String(opts.id || "s").replace(/[^a-z0-9]/gi, "") || "s";
+    var name = String((stand && (stand.crawlName || stand.name)) || "").trim() || "This stop";
+    var logo = opts.forceName ? "" : standLogo(stand);
+    var mini = !!opts.mini;
+    var seed = inkSeed(name);
+    var top = logo ? name.toUpperCase() : "STAMPED";
+    var bottom = "CHRISTMAS CRAWL 2026";
+    var topPath = "arcT" + id;
+    var botPath = "arcB" + id;
+    var clip = "clip" + id;
+    var filter = "ink" + id;
+    var rings = mini
+      ? ""
+      : '<g filter="url(#' + filter + ')">';
+    rings +=
+      '<circle cx="100" cy="100" r="91" fill="none" stroke="#8E2432" stroke-width="3.4"/>' +
+      '<circle cx="100" cy="100" r="84.5" fill="none" stroke="#C6A15A" stroke-width="1.35"/>' +
+      '<circle cx="100" cy="100" r="80.5" fill="none" stroke="#8E2432" stroke-width="1.45" stroke-dasharray="1.2 2.4" opacity=".8"/>';
+    if (!mini) rings += "</g>";
+    var specks = "";
+    var i;
+    for (i = 0; i < 4; i++) {
+      var ang = ((seed * 17 + i * 83) % 360) * Math.PI / 180;
+      var rad = 93;
+      specks += '<circle cx="' + (100 + Math.cos(ang) * rad).toFixed(1) +
+        '" cy="' + (100 + Math.sin(ang) * rad).toFixed(1) +
+        '" r="' + (0.7 + (seed + i) % 3 * 0.3).toFixed(1) +
+        '" fill="#8E2432" opacity=".4"/>';
+    }
+    var rim = "";
+    if (!mini) {
+      rim =
+        '<path id="' + topPath + '" d="M 36,70 A 70,70 0 0 1 164,70" fill="none"/>' +
+        '<path id="' + botPath + '" d="M 32,132 A 78,78 0 0 0 168,132" fill="none"/>' +
+        '<text font-family="Karla, sans-serif" font-size="' + rimSize(top) +
+          '" font-weight="700" fill="#8E2432" letter-spacing="' + (top === "STAMPED" ? "3.2" : "1.1") + '">' +
+          '<textPath href="#' + topPath + '" startOffset="50%" text-anchor="middle">' +
+          escHtml(top) + "</textPath></text>" +
+        '<text font-family="Karla, sans-serif" font-size="9.25" font-weight="700" fill="#8E2432" letter-spacing=".4">' +
+          '<textPath href="#' + botPath + '" startOffset="50%" text-anchor="middle" textLength="168" lengthAdjust="spacing">' +
+          escHtml(bottom) + "</textPath></text>" +
+        '<text x="24" y="104" font-size="8" fill="#C6A15A" text-anchor="middle">\u2605</text>' +
+        '<text x="176" y="104" font-size="8" fill="#C6A15A" text-anchor="middle">\u2605</text>';
+    }
+    var core = "";
+    var logoBox = 0;
+    var logoCy = 100;
+    if (logo) {
+      logoBox = mini ? 86 : 104;
+      var yShift = mini ? 0 : -4;
+      logoCy = 100 + yShift;
+      var xy = 100 - logoBox / 2;
+      /* Cream plate under the mark. A transparent logo needs it. One that
+         already has its own background covers the plate. */
+      core =
+        '<circle cx="100" cy="' + logoCy + '" r="' + (logoBox / 2) + '" fill="#F7F4EA"/>' +
+        '<image href="' + escHtml(logo) + '" x="' + xy + '" y="' + (logoCy - logoBox / 2) +
+        '" width="' + logoBox + '" height="' + logoBox + '" clip-path="url(#' + clip +
+        ')" preserveAspectRatio="xMidYMid slice"/>' +
+        '<circle cx="100" cy="' + logoCy + '" r="' + (logoBox / 2) +
+        '" fill="none" stroke="#8E2432" stroke-width="1.15" opacity=".7"/>';
+      if (!mini) {
+        core += '<text x="100" y="' + (logoCy + 6) + '" text-anchor="middle" font-family="Karla, sans-serif" font-size="14" font-weight="700" letter-spacing="2.8" fill="#8E2432" stroke="#F7F4EA" stroke-width="3" paint-order="stroke">STAMPED</text>';
+      }
+    } else if (mini) {
+      core = '<text x="100" y="108" text-anchor="middle" font-family="Georgia, serif" font-size="42" fill="#8E2432">' +
+        escHtml(stampInitials(name)) + "</text>";
+    } else {
+      var lines = nameLines(name);
+      var size = lines.length > 2 ? 15 : (lines.length > 1 ? 18 : 22);
+      var gap = size + 2;
+      var startY = 104 - ((lines.length - 1) * gap) / 2;
+      core = lines.map(function (line, n) {
+        return '<text x="100" y="' + (startY + n * gap).toFixed(1) +
+          '" text-anchor="middle" font-family="Instrument Serif, Georgia, serif" font-size="' + size +
+          '" fill="#8E2432">' + escHtml(line) + "</text>";
+      }).join("");
+    }
+    var clipY = logo ? logoCy : 100;
+    var clipR = logo ? logoBox / 2 : 1;
+    return '<svg class="ink-svg" viewBox="0 0 200 200" aria-hidden="true">' +
+      "<defs>" +
+      (mini ? "" :
+        '<filter id="' + filter + '" x="-8%" y="-8%" width="116%" height="116%">' +
+        '<feTurbulence type="fractalNoise" baseFrequency="0.045" numOctaves="2" seed="' + seed + '" result="n"/>' +
+        '<feDisplacementMap in="SourceGraphic" in2="n" scale="2.6" xChannelSelector="R" yChannelSelector="G"/>' +
+        "</filter>") +
+      '<clipPath id="' + clip + '"><circle cx="100" cy="' + clipY + '" r="' + clipR + '"/></clipPath>' +
+      "</defs>" +
+      rings + specks + rim + core +
+      "</svg>";
   }
 
   function startToggleHtml(choices, activeId, caption) {
@@ -623,6 +817,406 @@
     var cap = String(caption || "").trim();
     return '<div class="start-pill" role="group" aria-label="Where to start">' + buttons + "</div>" +
       (cap ? '<p class="start-from">' + escHtml(cap) + "</p>" : "");
+  }
+
+  /* Before the tour starts, the line names where that route begins.
+     Once it is underway, name the next stop instead. "Starting at" is
+     the route, not a sign that tracking is still waiting to begin. */
+  function tourProgressLine(info) {
+    info = info || {};
+    if (info.done) return "You’ve visited every stand.";
+    if (info.active || info.visited) {
+      var nextName = String(info.nextName || "").trim();
+      return nextName ? "Next stop, " + nextName : "";
+    }
+    if (info.custom) return "Your order";
+    var startName = String(info.startName || "").trim();
+    return startName ? "Starting at " + startName : "";
+  }
+
+  /* Reload keeps an in-progress tour. West/East only replaces the order
+     when the person has not dragged. Stamps and started stay. There is
+     no expiry on this save. */
+  function resumeTour(saved, west, east) {
+    var choice = orderForVisit(saved, west, east);
+    var rec = reconcile(saved, choice.order);
+    return {
+      start: choice.start,
+      custom: choice.custom,
+      order: choice.order,
+      visited: rec.visited,
+      started: !!(saved && saved.started)
+    };
+  }
+
+  /* iPhone Safari stops delivering watchPosition updates after a timeout
+     or a long screen sleep, and it does not start that watch again.
+     maximumAge 0 asks for a brand-new fix, so a phone sitting still at
+     a stand runs out the timeout and the dot freezes. These helpers say
+     when to start the watch again. They do not clear the tour. */
+  var GEO_BACKOFF_MS = [1000, 2000, 5000, 10000, 15000];
+  var GEO_WATCHDOG_MS = 20000;
+  var GEO_PAUSED_MS = 60000;
+
+  function geoBackoffMs(attempt) {
+    var i = (attempt || 1) - 1;
+    if (i < 0) i = 0;
+    if (i >= GEO_BACKOFF_MS.length) i = GEO_BACKOFF_MS.length - 1;
+    return GEO_BACKOFF_MS[i];
+  }
+
+  function geoWatchOptions() {
+    return { enableHighAccuracy: true, maximumAge: 0, timeout: 60000 };
+  }
+
+  function createGeoKeeper() {
+    var attempt = 0;
+    var lastFixAt = null;
+    var waitingSince = null;
+    var lastRestartAt = null;
+    var denied = false;
+
+    function silence(now) {
+      var since = lastFixAt != null ? lastFixAt : waitingSince;
+      if (since == null) return 0;
+      return now - since;
+    }
+
+    function banner(now, active) {
+      if (!active) return "";
+      if (denied) return "denied";
+      if (silence(now) >= GEO_PAUSED_MS) return "paused";
+      return "";
+    }
+
+    return {
+      denied: function () { return denied; },
+      allow: function () {
+        denied = false;
+        attempt = 0;
+      },
+      noteArmed: function (now) {
+        if (lastFixAt == null && waitingSince == null) waitingSince = now;
+        lastRestartAt = now;
+      },
+      noteFix: function (now) {
+        lastFixAt = now;
+        waitingSince = null;
+        lastRestartAt = now;
+        attempt = 0;
+        denied = false;
+      },
+      noteError: function (code) {
+        if (code === 1) {
+          denied = true;
+          return { retry: false, denied: true, wait: 0 };
+        }
+        attempt += 1;
+        return { retry: true, denied: false, wait: geoBackoffMs(attempt) };
+      },
+      foreground: function () {
+        return { restart: !denied };
+      },
+      banner: function (now, active) { return banner(now, active); },
+      tick: function (now, visible, active) {
+        var show = banner(now, active);
+        if (!active || !visible || denied) return { restart: false, banner: show };
+        var quiet = silence(now) >= GEO_WATCHDOG_MS;
+        var due = lastRestartAt == null || now - lastRestartAt >= GEO_WATCHDOG_MS;
+        if (quiet && due) {
+          lastRestartAt = now;
+          return { restart: true, banner: show };
+        }
+        return { restart: false, banner: show };
+      }
+    };
+  }
+
+  /* Turn-by-turn cues for one driving leg. Distances are meters.
+     Half a mile and 500 feet are the early calls on a rural road.
+     The "now" call is the turn itself. Arriving is the stand, not a street. */
+  var NAV_FAR_M = 805;
+  var NAV_NEAR_M = 152;
+  var NAV_NOW_M = 40;
+  var NAV_ARRIVE_M = 150;
+  var NAV_OFF_M = 65;
+
+  function roadName(name) {
+    var s = String(name || "").replace(/\s+/g, " ").trim();
+    if (!s) return "";
+    if (/handlebar/i.test(s)) return "";
+    return s;
+  }
+
+  function compassName(bearing) {
+    if (bearing == null || !isFinite(bearing)) return "";
+    var names = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"];
+    var i = Math.round((((bearing % 360) + 360) % 360) / 45) % 8;
+    return names[i];
+  }
+
+  function lowerFirst(s) {
+    if (!s) return "";
+    return s.charAt(0).toLowerCase() + s.slice(1);
+  }
+
+  function maneuverSpoken(step) {
+    if (!step) return false;
+    var type = step.type || "";
+    var mod = step.modifier || "";
+    if (type === "arrive" || type === "depart") return false;
+    if (type === "roundabout" || type === "rotary" || type === "exit roundabout") return true;
+    if (type === "continue" || type === "new name" || type === "notification") {
+      return mod && mod !== "straight";
+    }
+    if (!mod || mod === "straight") return false;
+    return true;
+  }
+
+  function turnClause(step) {
+    var name = roadName(step && step.name);
+    var onto = name ? " onto " + name : "";
+    var type = (step && step.type) || "";
+    var mod = (step && step.modifier) || "";
+    if (type === "roundabout" || type === "rotary" || type === "exit roundabout") {
+      return "Enter the roundabout" + onto;
+    }
+    if (mod === "uturn") return "Make a U-turn" + onto;
+    if (mod === "slight left") return "Bear left" + onto;
+    if (mod === "slight right") return "Bear right" + onto;
+    if (mod === "sharp left") return "Turn sharp left" + onto;
+    if (mod === "sharp right") return "Turn sharp right" + onto;
+    if (mod === "left") return "Turn left" + onto;
+    if (mod === "right") return "Turn right" + onto;
+    if (name) return "Continue on " + name;
+    return "Continue";
+  }
+
+  function departPrompt(route) {
+    var stand = route && route.standName ? route.standName : "the next stop";
+    var step = route && route.steps && route.steps[0];
+    if (!step || step.type !== "depart") return "Head toward " + stand + ".";
+    var name = roadName(step.name);
+    var dir = compassName(step.bearing);
+    if (dir && name) return "Head " + dir + " on " + name + ".";
+    if (name) return "Head out on " + name + ".";
+    if (dir) return "Head " + dir + " toward " + stand + ".";
+    return "Head toward " + stand + ".";
+  }
+
+  /* The step you are on already happened. The banner and the voice
+     describe the next maneuver, which is at the end of this step. */
+  function upcomingStep(route, progress) {
+    var steps = (route && route.steps) || [];
+    var cur = steps[progress.stepIndex];
+    if (!cur) return null;
+    if (cur.type === "arrive") return cur;
+    return steps[progress.stepIndex + 1] || cur;
+  }
+
+  function duePrompts(progress, route, spoken) {
+    var out = [];
+    if (!progress || !route) return out;
+    spoken = spoken || {};
+    var step = upcomingStep(route, progress);
+    if ((step && step.type === "arrive") || (progress.distanceToEnd <= NAV_ARRIVE_M && route.standName)) {
+      if (route.standName && !spoken.arrive) {
+        spoken.arrive = 1;
+        out.push({ id: "arrive", text: "Arriving at " + route.standName + "." });
+      }
+      return out;
+    }
+    if (!maneuverSpoken(step)) return out;
+    var base = String(progress.stepIndex + 1);
+    var d = progress.distanceToManeuver;
+    if (d > NAV_FAR_M + 120) spoken[base + ":far-arm"] = 1;
+    if (d > NAV_NEAR_M + 80) spoken[base + ":near-arm"] = 1;
+    function say(key, text) {
+      var id = base + ":" + key;
+      if (spoken[id]) return;
+      spoken[id] = 1;
+      out.push({ id: id, text: text });
+    }
+    var clause = turnClause(step);
+    if (d <= NAV_NOW_M) say("now", clause + ".");
+    else if (d <= NAV_NEAR_M && spoken[base + ":near-arm"]) {
+      say("near", "In about 500 feet, " + lowerFirst(clause) + ".");
+    } else if (d <= NAV_FAR_M && spoken[base + ":far-arm"]) {
+      say("far", "In about half a mile, " + lowerFirst(clause) + ".");
+    }
+    return out;
+  }
+
+  function parseOsrmRoute(route, standName) {
+    var steps = [];
+    var along = 0;
+    var legs = (route && route.legs) || [];
+    var li, si;
+    for (li = 0; li < legs.length; li++) {
+      var list = legs[li].steps || [];
+      for (si = 0; si < list.length; si++) {
+        var step = list[si];
+        var man = step.maneuver || {};
+        var loc = man.location || [null, null];
+        var dist = Number(step.distance) || 0;
+        steps.push({
+          type: man.type || "",
+          modifier: man.modifier || "",
+          name: step.name || "",
+          bearing: typeof man.bearing_after === "number" ? man.bearing_after : null,
+          lat: loc[1],
+          lng: loc[0],
+          distance: dist,
+          startM: along,
+          endM: along + dist
+        });
+        along += dist;
+      }
+    }
+    var raw = (route && route.geometry && route.geometry.coordinates) || [];
+    var coords = raw.map(function (c) { return [c[1], c[0]]; });
+    return {
+      coords: coords,
+      meters: Number(route && route.distance) || along,
+      seconds: Number(route && route.duration) || 0,
+      steps: steps,
+      standName: standName || ""
+    };
+  }
+
+  function projectPoint(p, a, b) {
+    var lat0 = ((p.lat + a.lat + b.lat) / 3) * Math.PI / 180;
+    var mLat = 111320;
+    var mLng = 111320 * Math.cos(lat0);
+    function xy(q) { return { x: q.lng * mLng, y: q.lat * mLat }; }
+    var P = xy(p);
+    var A = xy(a);
+    var B = xy(b);
+    var dx = B.x - A.x;
+    var dy = B.y - A.y;
+    var len2 = dx * dx + dy * dy;
+    var t = len2 ? ((P.x - A.x) * dx + (P.y - A.y) * dy) / len2 : 0;
+    if (t < 0) t = 0;
+    if (t > 1) t = 1;
+    var x = A.x + t * dx;
+    var y = A.y + t * dy;
+    var ddx = P.x - x;
+    var ddy = P.y - y;
+    return { meters: Math.sqrt(ddx * ddx + ddy * ddy), t: t, segMeters: Math.sqrt(len2) };
+  }
+
+  function routeProgress(user, route, hintAlong) {
+    var coords = (route && route.coords) || [];
+    var steps = (route && route.steps) || [];
+    if (!user || coords.length < 2) {
+      return { stepIndex: 0, offMeters: Infinity, along: 0, distanceToManeuver: 0, distanceToEnd: 0, total: 0 };
+    }
+    var best = null;
+    var traveled = 0;
+    var i;
+    for (i = 0; i < coords.length - 1; i++) {
+      var a = { lat: coords[i][0], lng: coords[i][1] };
+      var b = { lat: coords[i + 1][0], lng: coords[i + 1][1] };
+      var proj = projectPoint(user, a, b);
+      var along = traveled + proj.t * proj.segMeters;
+      var score = proj.meters;
+      if (hintAlong != null && isFinite(hintAlong)) score += Math.abs(along - hintAlong) * 0.015;
+      if (!best || score < best.score) {
+        best = { meters: proj.meters, along: along, score: score };
+      }
+      traveled += proj.segMeters;
+    }
+    var total = route.meters || traveled;
+    var alongM = best ? best.along : 0;
+    if (alongM > total) alongM = total;
+    var stepIndex = 0;
+    for (i = 0; i < steps.length; i++) {
+      stepIndex = i;
+      if (alongM < steps[i].endM - 0.5) break;
+    }
+    var step = steps[stepIndex];
+    var toTurn = step ? Math.max(0, step.endM - alongM) : 0;
+    return {
+      stepIndex: stepIndex,
+      offMeters: best ? best.meters : Infinity,
+      along: alongM,
+      distanceToManeuver: toTurn,
+      distanceToEnd: Math.max(0, total - alongM),
+      total: total
+    };
+  }
+
+  function offRouteStreak(streak, offMeters, accuracy) {
+    if (accuracy != null && isFinite(accuracy) && accuracy > 45) return streak || 0;
+    if (offMeters > NAV_OFF_M) return (streak || 0) + 1;
+    return 0;
+  }
+
+  function shouldReroute(streak, sinceMs) {
+    return streak >= 3 && sinceMs >= 20000;
+  }
+
+  function routeCacheKey(fromStand, toStand) {
+    function part(s) {
+      if (!s) return "";
+      return slugify(s.crawlName || s.name || "");
+    }
+    return part(fromStand) + "|" + part(toStand);
+  }
+
+  function cachedLeg(cache, fromStand, toStand) {
+    var routes = cache && cache.routes;
+    if (!routes) return null;
+    var hit = routes[routeCacheKey(fromStand, toStand)];
+    if (!hit || !hit.coords || hit.coords.length < 2) return null;
+    return {
+      coords: hit.coords,
+      meters: hit.meters,
+      seconds: hit.seconds,
+      steps: hit.steps || [],
+      standName: (toStand && (toStand.crawlName || toStand.name)) || "",
+      fallback: false,
+      cached: true
+    };
+  }
+
+  /* Live routing is only for a reroute or a leg we did not precompute.
+     The demo server, then the same call again, then the FOSSGIS server.
+     No key and no account. */
+  function routeAttemptPlan() {
+    return [
+      { provider: "osrm-demo", wait: 0 },
+      { provider: "osrm-demo", wait: 1000 },
+      { provider: "fossgis", wait: 2000 }
+    ];
+  }
+
+  function navBanner(progress, route) {
+    if (!progress || !route) return null;
+    var step = upcomingStep(route, progress) || {};
+    var street = roadName(step.name) || route.standName || "Next stop";
+    if (step.type === "arrive" || progress.distanceToEnd <= NAV_ARRIVE_M) {
+      return {
+        modifier: "straight",
+        street: route.standName || street,
+        distance: progress.distanceToEnd,
+        arriving: true
+      };
+    }
+    return {
+      modifier: step.modifier || "straight",
+      street: street,
+      distance: progress.distanceToManeuver,
+      arriving: false
+    };
+  }
+
+  function navPrefs(saved) {
+    var started = !!(saved && saved.started);
+    return {
+      nav: started && (!saved || saved.nav !== false),
+      voice: !saved || saved.voice !== false
+    };
   }
 
   return {
@@ -646,6 +1240,29 @@
     mergeTourSave: mergeTourSave,
     startCaption: startCaption,
     startToggleHtml: startToggleHtml,
+    tourProgressLine: tourProgressLine,
+    resumeTour: resumeTour,
+    geoBackoffMs: geoBackoffMs,
+    geoWatchOptions: geoWatchOptions,
+    createGeoKeeper: createGeoKeeper,
+    NAV_FAR_M: NAV_FAR_M,
+    NAV_NEAR_M: NAV_NEAR_M,
+    NAV_NOW_M: NAV_NOW_M,
+    NAV_ARRIVE_M: NAV_ARRIVE_M,
+    NAV_OFF_M: NAV_OFF_M,
+    roadName: roadName,
+    departPrompt: departPrompt,
+    duePrompts: duePrompts,
+    turnClause: turnClause,
+    parseOsrmRoute: parseOsrmRoute,
+    routeProgress: routeProgress,
+    offRouteStreak: offRouteStreak,
+    shouldReroute: shouldReroute,
+    routeCacheKey: routeCacheKey,
+    cachedLeg: cachedLeg,
+    routeAttemptPlan: routeAttemptPlan,
+    navBanner: navBanner,
+    navPrefs: navPrefs,
     haversine: haversine,
     bearing: bearing,
     optimizeOrder: optimizeOrder,
@@ -655,6 +1272,9 @@
     estimateSeconds: estimateSeconds,
     shouldArrive: shouldArrive,
     safeUrl: safeUrl,
+    standLogo: standLogo,
+    stampMarkup: stampMarkup,
+    stampInitials: stampInitials,
     telHref: telHref,
     previewBase: previewBase,
     standCountLine: standCountLine,

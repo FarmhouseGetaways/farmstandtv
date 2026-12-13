@@ -35,6 +35,16 @@ OURS = {"mini barn market"}
 # sunup-to-sundown hours (Oct 2026); the My Map note still said "24-7, 365".
 HOURS = {"mini barn market": "Sunup to Sundown, every day of the year"}
 
+# Passport-stamp marks for the Christmas Crawl. The My Map has no logo
+# field, so a regeneration has to put these back or the stamp falls
+# through to the stand name. Paths are on this site.
+LOGOS = {
+    "mini barn market": "/images/stands/mini-barn-market.webp",
+    "indian iron farms": "/images/stands/indian-iron-farms.webp",
+    "homestead headquarters": "/images/stands/homestead-headquarters.webp",
+    "rad living ranch": "/images/stands/rad-living-ranch.webp",
+}
+
 # The My Map has no icon field, so landmark glyphs are chosen here by name.
 # GLYPH in js/map.js defines what is available: peak, park, water, museum,
 # castle, wildlife, air, sign, place. Anything unlisted falls back to "place".
@@ -123,6 +133,8 @@ def build_stands(folder):
                 stand[target] = value
         if name.strip().lower() in HOURS:
             stand["hours"] = HOURS[name.strip().lower()]
+        if name.strip().lower() in LOGOS:
+            stand["logo"] = LOGOS[name.strip().lower()]
         stands.append(stand)
     stands.sort(key=lambda s: s["name"].lower())
     return stands
