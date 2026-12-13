@@ -636,4 +636,43 @@ test("a directory logo is used in the stamp, and a stand without one falls back 
   assert.match(miniName, />WH</);
   assert.equal(L.stampInitials("The Coop Farm Stand"), "CF");
   assert.equal(L.stampInitials("Olive & Oak Bakery"), "OO");
+
+  var listed = {
+    crawlName: "Magnolia Lane Market",
+    name: "Magnolia Ln Market",
+    stampName: "Magnolia Lane Market Farmstand"
+  };
+  var magInk = L.stampMarkup(listed, { id: "mag" });
+  assert.match(magInk, />Magnolia</);
+  assert.match(magInk, />Lane Market</);
+  assert.match(magInk, />Farmstand</);
+  var sophInk = L.stampMarkup({
+    crawlName: "Sophia's Sweet & Savory Kitchen",
+    stampName: "Sophia's Sweet & Savory Kitchen"
+  }, { id: "soph" });
+  assert.match(sophInk, />Sophia's</);
+  assert.match(sophInk, />Sweet &amp; Savory</);
+  assert.match(sophInk, />Kitchen</);
+  assert.equal(sophInk.indexOf(">&"), -1);
+  var cornerInk = L.stampMarkup({
+    crawlName: "The Corner Coop and Bakery",
+    stampName: "The Corner Coop & Bakery"
+  }, { id: "corner" });
+  assert.match(cornerInk, />The Corner</);
+  assert.match(cornerInk, />Coop &amp; Bakery</);
+  assert.equal(cornerInk.indexOf(" and "), -1);
+  var farmInk = L.stampMarkup({
+    crawlName: "California Farm Life",
+    stampName: "California Farm Life"
+  }, { id: "cfl" });
+  assert.match(farmInk, />California</);
+  assert.match(farmInk, />Farm Life</);
+  assert.equal(farmInk.indexOf("California.farm"), -1);
+  var carriedName = L.matchParticipants(
+    [{ name: "Magnolia Ln Market" }],
+    [{ name: "Magnolia Lane Market", match: "Magnolia Ln Market", stampName: "Magnolia Lane Market Farmstand" }]
+  );
+  assert.equal(carriedName.matched[0].crawlName, "Magnolia Lane Market");
+  assert.equal(carriedName.matched[0].stampName, "Magnolia Lane Market Farmstand");
+  assert.equal(carriedName.matched[0].name, "Magnolia Ln Market");
 });
