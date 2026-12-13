@@ -8,15 +8,15 @@
  * straight and we stay quiet about it — shoppers just tap Directions.
  * That button opens Google Maps, or Apple Maps on an iPhone or iPad.
  *
- * Order and stamps are kept in localStorage under fstv-crawl-2026-v2 on
- * this phone only. v1 is ignored on purpose so a phone that tried an
- * earlier order starts fresh, with the configured first stop at the top.
- * Nothing is sent to a server.
+ * Order, stamps, and the West or East start are kept in localStorage
+ * under fstv-crawl-2026-v2 on this phone only. A dragged order stays
+ * until West start or East start is tapped, which puts that route back.
+ * v1 is ignored on purpose. Nothing is sent to a server.
  */
 (function () {
   if (!window.CrawlLogic || !window.CrawlData) return;
 
-  var KEY = "fstv-crawl-2026-v2";
+  var KEY = CrawlLogic.TOUR_KEY;
   var OSRM = "https://router.project-osrm.org/route/v1/driving/";
   var CENTER = [33.03, -116.87];
   var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -69,7 +69,11 @@
     routedKey: "",
     celebrating: false,
     waitTimer: null,
-    firstStop: ""
+    firstStop: "",
+    start: "west",
+    custom: false,
+    routes: { west: [], east: [] },
+    routeChoices: []
   };
 
   var routeLayers = [];
@@ -170,9 +174,14 @@
       else if (isSkipped(s)) skipped.push(keyOf(s));
     });
     try {
-      localStorage.setItem(KEY, JSON.stringify({
-        v: 2, order: order, visited: visited, skipped: skipped, started: !!state.active
-      }));
+      localStorage.setItem(KEY, JSON.stringify(CrawlLogic.mergeTourSave(loadSaved(), {
+        order: order,
+        visited: visited,
+        skipped: skipped,
+        started: !!state.active,
+        start: state.start,
+        custom: !!state.custom
+      })));
     } catch (e) { /* private mode, full disk — the tour still runs */ }
   }
 
@@ -805,7 +814,24 @@
   /* ---- order ---- */
 
   function applySuggestion() {
+    state.custom = false;
     state.stands = state.original.slice();
+    save();
+    render();
+    refreshRoute();
+  }
+
+  function applyStart(which) {
+    var id = which === "east" ? "east" : "west";
+    var list = state.routes[id] || [];
+    state.start = id;
+    state.custom = false;
+    state.original = list.slice();
+    state.stands = list.slice();
+    state.legRoute = null;
+    state.routeIsStraight = false;
+    state.routedKey = "";
+    fittedKey = "";
     save();
     render();
     refreshRoute();
@@ -823,6 +849,7 @@
     var tmp = state.stands[i];
     state.stands[i] = state.stands[j];
     state.stands[j] = tmp;
+    state.custom = true;
     normalize();
     save();
     render();
@@ -858,6 +885,7 @@
       if (next.indexOf(s) < 0) next.push(s);
     });
     state.stands = next;
+    state.custom = true;
     normalize();
     save();
     render();
@@ -894,6 +922,7 @@
     state.active = false;
     state.visited = {};
     state.skipped = {};
+    state.custom = false;
     state.stands = state.original.slice();
     state.celebrating = false;
     state.user = null;
@@ -904,8 +933,8 @@
     fittedKey = "";
     clearYou();
     if (el.dialog && el.dialog.open && el.dialog.close) el.dialog.close();
-    try { localStorage.removeItem(KEY); } catch (e) {}
     setStatus("");
+    save();
     render();
     refreshRoute();
   }
@@ -972,8 +1001,12 @@
         el.idle.textContent = "You’ve visited every stand.";
         show(el.idle, true);
       } else if (!state.active) {
-        el.idle.textContent = "The tour starts at Mini Barn Market.";
-        show(el.idle, true);
+        var leadAt = nVis === 0 ? (state.stands[0] || next) : next;
+        var leadName = shown(leadAt);
+        el.idle.textContent = nVis === 0
+          ? (leadName ? "The tour starts at " + leadName + "." : "The tour starts at Mini Barn Market.")
+          : (leadName ? "Next up is " + leadName + "." : "");
+        show(el.idle, !!el.idle.textContent);
       } else {
         show(el.idle, false);
       }
@@ -1043,6 +1076,17 @@
       }).join("");
     }
 
+    var toggle = document.getElementById("start-toggle");
+    if (toggle) {
+      var canonical = (state.routes[state.start] || [])[0];
+      toggle.hidden = false;
+      toggle.innerHTML = CrawlLogic.startToggleHtml(
+        state.routeChoices,
+        state.start,
+        CrawlLogic.startCaption(state.custom, shown(canonical))
+      );
+    }
+
     renderMarkers();
   }
 
@@ -1059,6 +1103,12 @@
         renderMarkers();
       });
     }
+    var toggle = document.getElementById("start-toggle");
+    if (toggle) toggle.addEventListener("click", function (e) {
+      var btn = e.target.closest ? e.target.closest("[data-start]") : null;
+      if (!btn) return;
+      applyStart(btn.getAttribute("data-start"));
+    });
     if (el.start) el.start.addEventListener("click", startWatch);
     if (el.end) el.end.addEventListener("click", endTour);
     if (el.skip) el.skip.addEventListener("click", skipStop);
@@ -1351,12 +1401,22 @@
   function boot(pack) {
     state.placeholder = pack.placeholder;
     state.missing = pack.missing || [];
-    state.original = (pack.route || pack.matched).slice();
-    var saved = CrawlLogic.reconcile(loadSaved(), state.original);
-    state.stands = saved.order;
+    var westList = (pack.orders && pack.orders.west) || pack.route || pack.matched || [];
+    var eastList = (pack.orders && pack.orders.east) || westList.slice().reverse();
+    state.routes = { west: westList.slice(), east: eastList.slice() };
+    state.routeChoices = pack.routeChoices || [
+      { id: "west", label: "West start" },
+      { id: "east", label: "East start" }
+    ];
+    var raw = loadSaved();
+    var choice = CrawlLogic.orderForVisit(raw, state.routes.west, state.routes.east);
+    state.start = choice.start;
+    state.custom = choice.custom;
+    state.original = state.routes[choice.start].slice();
+    state.stands = choice.order.slice();
+    var saved = CrawlLogic.reconcile(raw, state.stands);
     state.visited = saved.visited;
     state.skipped = {};
-    var raw = loadSaved();
     ((raw && raw.skipped) || []).forEach(function (k) { state.skipped[String(k)] = true; });
     state.firstStop = pack.firstStop || "mini-barn-market";
     state.active = !!(tourAllowed && saved.started && !complete());

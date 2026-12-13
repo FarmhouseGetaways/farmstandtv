@@ -2,7 +2,8 @@
  *
  * The stand list is the same source js/map.js uses: the live feed first,
  * data/stands.json only if that feed is empty or unreachable. Who is ON the
- * crawl is data/crawl2026.json — edit that file, not this one.
+ * crawl, and the West / East start orders, is data/crawl2026.json —
+ * edit that file, not this one.
  *
  * Keep LIVE and FALLBACK in step with js/map.js. This page must not grow a
  * third copy of the farmstand list.
@@ -43,6 +44,14 @@
       var logic = root.CrawlLogic;
       var result = logic.matchParticipants(feed.stands, config.participants || []);
       logic.applyHideHours(result.matched, config.hideHours);
+      function startName(list) {
+        var s = list && list[0];
+        return s ? (s.crawlName || s.name || "") : "";
+      }
+      var westSpec = logic.routeSpec(config, "west");
+      var eastSpec = logic.routeSpec(config, "east");
+      var west = logic.routeForStart(result.matched, config, "west");
+      var east = logic.routeForStart(result.matched, config, "east");
       return {
         placeholder: config.placeholder !== false,
         date: config.date || "",
@@ -55,8 +64,13 @@
         tourOpensAt: config.tourOpensAt || "",
         participantCount: (config.participants || []).length,
         source: feed.source,
-        matched: logic.pinFirst(result.matched, config.firstStop),
-        route: logic.routeFromFirst(result.matched, config.firstStop),
+        orders: { west: west, east: east },
+        routeChoices: [
+          { id: "west", label: westSpec.label, startName: startName(west) },
+          { id: "east", label: eastSpec.label, startName: startName(east) }
+        ],
+        matched: west,
+        route: west,
         missing: result.missing
       };
     });
