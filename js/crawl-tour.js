@@ -356,8 +356,13 @@
     if (s.sells) bits.push('<p class="pop-sells">' + esc(s.sells) + "</p>");
     if (s.hours) bits.push('<p class="pop-hours">' + esc(s.hours) + "</p>");
     if (s.address) bits.push('<p class="pop-addr">' + esc(s.address) + "</p>");
-    bits.push('<p class="pop-links"><a href="' + esc(directionsURL(s)) + '" target="_blank" rel="noopener">' +
-      esc(navLabel()) + "</a></p></div>");
+    var next = nextStop();
+    var ours = next && keyOf(next) === keyOf(s);
+    if (ours) {
+      bits.push('<p class="pop-links"><button type="button" class="pop-restart">Restart the tour</button></p></div>');
+    } else {
+      bits.push('<p class="pop-links"><a href="' + esc(directionsURL(s)) + '" target="_blank" rel="noopener">Open in Maps</a></p></div>');
+    }
     return bits.join("");
   }
 
@@ -1491,13 +1496,12 @@
       el.addr.textContent = next.address || "";
       el.hours.textContent = next.hours || "";
       show(el.hours, !!next.hours);
-      if (el.nav) {
-        el.nav.href = directionsURL(next);
-        el.nav.textContent = navLabel();
-      }
+      if (el.nav) el.nav.textContent = "Restart the tour";
       updateLegReadout();
     }
-    show(el.nav, !!(state.active && next));
+    /* In-app directions, not Apple or Google Maps. The Maps handoff
+       stays on the “unavailable” line only. */
+    show(el.nav, !!(state.active && next && !state.navOn));
     show(el.skip, !!(state.active && next));
     show(el.note, false);
 
@@ -1647,6 +1651,13 @@
       restartWatch();
     });
     if (el.start) el.start.addEventListener("click", beginTour);
+    if (el.nav) el.nav.addEventListener("click", beginTour);
+    document.addEventListener("click", function (e) {
+      var again = e.target.closest ? e.target.closest(".pop-restart") : null;
+      if (!again) return;
+      e.preventDefault();
+      beginTour();
+    });
     var navVoice = document.getElementById("nav-voice");
     var navEnd = document.getElementById("nav-end");
     var navResume = document.getElementById("nav-resume");

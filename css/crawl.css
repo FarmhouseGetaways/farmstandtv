@@ -1431,6 +1431,12 @@ html.is-reordering body {
   padding: 1rem 1.1rem;
   box-shadow: 0 0 0 4px rgba(228, 197, 106, .35), 0 12px 24px rgba(0, 0, 0, .16);
 }
+button.tour-directions {
+  width: 100%;
+  box-sizing: border-box;
+  -webkit-appearance: none;
+  appearance: none;
+}
 .stamp-card {
   margin: 0 0 .85rem;
   padding: .7rem .8rem .75rem;
@@ -1933,6 +1939,21 @@ body.crawl-tour.tour-can-start .pin-card {
 .pin-card .pop-addr,
 .pin-card .pop-hours { font-size: .95rem; }
 .pin-card .pop-links { margin-top: .7rem !important; }
+.pin-card .pop-restart,
+.leaflet-popup .pop-restart {
+  display: inline-block;
+  min-height: 44px;
+  margin: 0;
+  padding: .35rem 0;
+  border: 0;
+  background: none;
+  color: #7E1E2E;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: .15em;
+  cursor: pointer;
+}
 .pin-card .pop-links a,
 .pin-card .pop-links a:first-child {
   display: block;
