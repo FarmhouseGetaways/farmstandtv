@@ -7,7 +7,8 @@
       "address": "18585 Oak Ridge Ln Ramona, CA 92065",
       "hours": "Fri: 2PM - 6PM  Sat: 9AM - 4PM  Sun: 9AM - 4PM",
       "phone": "(760) 445-2673",
-      "url": "https://amormividafarm.net"
+      "url": "https://amormividafarm.net",
+      "logo": "/images/stands/amor-mi-vida-farm.webp"
     },
     {
       "name": "Black Mountain Farm",
@@ -172,7 +173,8 @@
       "lng": -116.8673242,
       "address": "737 Olive St, Ramona, CA 92065",
       "phone": "619-635-9228",
-      "url": "https://www.facebook.com/p/Olive-Oak-Bakery-61564885245741/"
+      "url": "https://www.facebook.com/p/Olive-Oak-Bakery-61564885245741/",
+      "logo": "/images/stands/olive-and-oak-bakery.webp"
     },
     {
       "name": "Page's Organics",

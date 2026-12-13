@@ -135,10 +135,16 @@ test("the crawl lineup matches stands we already have an address for", function 
   found.matched.forEach(function (s) { assert.equal(L.located(s), true); });
   assert.equal(found.matched[1].crawlName, "The Coop Farm Stand");
   assert.equal(found.matched[1].name, "The Coop");
+  assert.equal(found.matched[1].logo, "/images/stands/the-coop-farm-stand.webp");
   var barnLogo = found.matched.filter(function (s) { return s.name === "Mini Barn Market"; })[0];
   assert.equal(barnLogo.logo, "/images/stands/mini-barn-market.webp");
   var meyers = found.matched.filter(function (s) { return s.name === "Meyers Homestead"; })[0];
   assert.equal(meyers.logo, "/images/stands/meyers-homestead.webp");
+  var amor = found.matched.filter(function (s) { return s.name === "Amor Mi Vida Farm"; })[0];
+  assert.equal(amor.logo, "/images/stands/amor-mi-vida-farm.webp");
+  var happy = found.matched.filter(function (s) { return s.name === "Happy Homestead Farmstand"; })[0];
+  assert.equal(happy.logo, "/images/stands/happy-homestead.webp");
+  assert.equal(found.matched.filter(function (s) { return s.name === "California Farm Life"; })[0].logo, undefined);
   assert.equal(found.matched[2].name, "Magnolia Ln Market");
   var shuffled = found.matched.slice().reverse();
   var pinned = L.pinFirst(shuffled, "mini-barn-market");
