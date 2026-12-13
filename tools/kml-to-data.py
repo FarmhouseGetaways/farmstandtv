@@ -43,6 +43,8 @@ LOGOS = {
     "indian iron farms": "/images/stands/indian-iron-farms.webp",
     "homestead headquarters": "/images/stands/homestead-headquarters.webp",
     "rad living ranch": "/images/stands/rad-living-ranch.webp",
+    "amor mi vida farm": "/images/stands/amor-mi-vida-farm.webp",
+    "olive & oak bakery": "/images/stands/olive-and-oak-bakery.webp",
 }
 
 # The My Map has no icon field, so landmark glyphs are chosen here by name.
