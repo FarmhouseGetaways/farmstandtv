@@ -761,8 +761,15 @@
         core += '<text x="100" y="' + (logoCy + logoBox / 2 + 14) + '" text-anchor="middle" font-family="Karla, sans-serif" font-size="11" font-weight="700" letter-spacing="1.4" fill="#8E2432">STAMPED</text>';
       }
     } else if (mini) {
-      core = '<text x="100" y="108" text-anchor="middle" font-family="Georgia, serif" font-size="42" fill="#8E2432">' +
-        escHtml(stampInitials(name)) + "</text>";
+      var miniLines = nameLines(name);
+      var miniSize = Math.max(11, Math.min(15, nameSize(miniLines) - 6));
+      var miniGap = miniSize + 1;
+      var miniY = 106 - ((miniLines.length - 1) * miniGap) / 2;
+      core = miniLines.map(function (line, n) {
+        return '<text x="100" y="' + (miniY + n * miniGap).toFixed(1) +
+          '" text-anchor="middle" font-family="Instrument Serif, Georgia, serif" font-size="' + miniSize +
+          '" fill="#8E2432">' + escHtml(line) + "</text>";
+      }).join("");
     } else {
       var lines = nameLines(name);
       var size = nameSize(lines);
@@ -1261,9 +1268,9 @@
   function finishLine(stamped, skipped) {
     stamped = stamped || 0;
     skipped = skipped || 0;
-    var stamps = stamped + " stamped";
-    if (!skipped) return "You’re all done! " + stamps + ".";
-    return "You’re all done! " + stamps + ", " + skipped + " skipped.";
+    if (!skipped && stamped > 0) return "Merry Christmas! You collected every stamp.";
+    if (stamped === 1) return "Merry Christmas! You collected 1 stamp.";
+    return "Merry Christmas! You collected " + stamped + " stamps.";
   }
 
   function headingLine(standName, seconds) {
