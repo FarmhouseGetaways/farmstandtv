@@ -1431,6 +1431,12 @@ html.is-reordering body {
   padding: 1rem 1.1rem;
   box-shadow: 0 0 0 4px rgba(228, 197, 106, .35), 0 12px 24px rgba(0, 0, 0, .16);
 }
+button.tour-directions {
+  width: 100%;
+  box-sizing: border-box;
+  -webkit-appearance: none;
+  appearance: none;
+}
 .stamp-card {
   margin: 0 0 .85rem;
   padding: .7rem .8rem .75rem;
@@ -1933,6 +1939,21 @@ body.crawl-tour.tour-can-start .pin-card {
 .pin-card .pop-addr,
 .pin-card .pop-hours { font-size: .95rem; }
 .pin-card .pop-links { margin-top: .7rem !important; }
+.pin-card .pop-restart,
+.leaflet-popup .pop-restart {
+  display: inline-block;
+  min-height: 44px;
+  margin: 0;
+  padding: .35rem 0;
+  border: 0;
+  background: none;
+  color: #7E1E2E;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: .15em;
+  cursor: pointer;
+}
 .pin-card .pop-links a,
 .pin-card .pop-links a:first-child {
   display: block;
@@ -2006,6 +2027,43 @@ body.crawl-tour.tour-can-start .pin-card {
   font-size: .95rem;
   line-height: 1.3;
   color: #7E1E2E;
+}
+.voice-nudge {
+  position: fixed;
+  z-index: 85;
+  left: .75rem;
+  right: .75rem;
+  bottom: calc(.75rem + env(safe-area-inset-bottom));
+  padding: .75rem .8rem .8rem;
+  background: #fffdf6;
+  color: #1A1408;
+  border: 2px solid #7E1E2E;
+  border-radius: 16px;
+  box-shadow: 0 0 0 4px rgba(228, 197, 106, .45), 0 12px 28px rgba(12, 20, 16, .28);
+  text-align: center;
+}
+.voice-nudge.is-off { display: none !important; }
+body.crawl-tour.tour-can-start .voice-nudge,
+body.crawl-tour.nav-on .voice-nudge {
+  bottom: calc(4.8rem + env(safe-area-inset-bottom));
+}
+.voice-nudge button {
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: #7E1E2E;
+  color: #F6E2A4;
+  font: inherit;
+  font-weight: 700;
+  font-size: 1rem;
+  cursor: pointer;
+}
+.voice-nudge p {
+  margin: .45rem 0 0;
+  font-size: .9rem;
+  line-height: 1.35;
+  color: #5C4310;
 }
 .nav-actions { display: flex; gap: .45rem; margin-top: .55rem; }
 .nav-actions button {

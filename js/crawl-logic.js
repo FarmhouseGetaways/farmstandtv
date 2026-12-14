@@ -68,6 +68,12 @@
     return !!(s && s.lat != null && s.lng != null && !s.outOfRange && isFinite(s.lat) && isFinite(s.lng));
   }
 
+  function stampInk(v) {
+    var s = String(v == null ? "" : v).trim();
+    if (!s || s.length > 80) return "";
+    return s;
+  }
+
   function entryBits(entry) {
     if (entry && typeof entry === "object") {
       return {
@@ -80,14 +86,15 @@
         phone: String(entry.phone || "").trim(),
         lat: entry.lat,
         lng: entry.lng,
-        logo: logoUrl(entry.logo)
+        logo: logoUrl(entry.logo),
+        stampName: stampInk(entry.stampName)
       };
     }
     var raw = entry == null ? "" : String(entry).trim();
     return {
       name: raw, match: "", instagram: "",
       address: "", hours: "", sells: "", phone: "",
-      lat: null, lng: null, logo: ""
+      lat: null, lng: null, logo: "", stampName: ""
     };
   }
 
@@ -128,6 +135,7 @@
     if (bits.name) s.crawlName = bits.name;
     if (bits.instagram) s.crawlInstagram = bits.instagram;
     if (bits.logo) s.logo = bits.logo;
+    if (bits.stampName) s.stampName = bits.stampName;
     s.crawlOnly = true;
     return s;
   }
@@ -199,6 +207,9 @@
         if (bits.name) found.crawlName = bits.name;
         if (bits.instagram) found.crawlInstagram = bits.instagram;
         fillBlanks(found, bits);
+        /* stampName is only the ink inside the stamp. The list keeps crawlName.
+           A private lineup entry sets it the same way. */
+        if (bits.stampName) found.stampName = bits.stampName;
         /* The live directory does not carry logos. A logo on the crawl
            entry, including one from the private lineup, fills that in
            and never replaces one the directory already has. */
@@ -658,6 +669,44 @@
     return p;
   }
 
+  function scoreLines(lines) {
+    var longest = 0;
+    var shortest = Infinity;
+    var p = 0;
+    lines.forEach(function (line) {
+      if (line.length > longest) longest = line.length;
+      if (line.length < shortest) shortest = line.length;
+      if (/^&/.test(line) || /&$/.test(line)) p += 40;
+      if (line.length > 18) p += 60;
+      else if (line.length >= 15) p += 28;
+    });
+    p += longest * 3;
+    p += longest - shortest;
+    p += (lines.length - 1) * 18;
+    return p;
+  }
+
+  function lineChoices(words) {
+    var out = [];
+    var n = words.length;
+    var i, j;
+    for (i = 1; i < n; i++) {
+      out.push([words.slice(0, i).join(" "), words.slice(i).join(" ")]);
+    }
+    if (n >= 3) {
+      for (i = 1; i < n - 1; i++) {
+        for (j = i + 1; j < n; j++) {
+          out.push([
+            words.slice(0, i).join(" "),
+            words.slice(i, j).join(" "),
+            words.slice(j).join(" ")
+          ]);
+        }
+      }
+    }
+    return out;
+  }
+
   function nameLines(name) {
     var words = String(name || "").trim().split(/\s+/).filter(Boolean);
     if (!words.length) return ["Stamped"];
@@ -673,16 +722,23 @@
       }
       if (bestP < 20) return [words.slice(0, best).join(" "), words.slice(best).join(" ")];
     }
-    var lines = [];
-    var cur = "";
-    words.forEach(function (w) {
-      var next = cur ? cur + " " + w : w;
-      if (cur && next.length > 14) { lines.push(cur); cur = w; }
-      else cur = next;
+    var choices = lineChoices(words);
+    var pick = choices[0];
+    var pickScore = Infinity;
+    choices.forEach(function (lines) {
+      var s = scoreLines(lines);
+      if (s < pickScore) { pickScore = s; pick = lines; }
     });
-    if (cur) lines.push(cur);
-    if (lines.length > 3) lines = [lines[0], lines[1], lines.slice(2).join(" ")];
-    return lines;
+    return pick || [full];
+  }
+
+  function nameSize(lines) {
+    var longest = 0;
+    lines.forEach(function (line) { if (line.length > longest) longest = line.length; });
+    var size = lines.length > 2 ? 15 : (lines.length > 1 ? 18 : 22);
+    if (longest > 14) size = Math.min(size, 16);
+    if (longest >= 16) size = Math.min(size, 14);
+    return size;
   }
 
   function rimSize(text) {
@@ -707,7 +763,7 @@
   function stampMarkup(stand, opts) {
     opts = opts || {};
     var id = String(opts.id || "s").replace(/[^a-z0-9]/gi, "") || "s";
-    var name = String((stand && (stand.crawlName || stand.name)) || "").trim() || "This stop";
+    var name = String((stand && (stand.stampName || stand.crawlName || stand.name)) || "").trim() || "This stop";
     var logo = opts.forceName ? "" : standLogo(stand);
     var mini = !!opts.mini;
     var seed = inkSeed(name);
@@ -775,8 +831,8 @@
         escHtml(stampInitials(name)) + "</text>";
     } else {
       var lines = nameLines(name);
-      var size = lines.length > 2 ? 15 : (lines.length > 1 ? 18 : 22);
-      var gap = size + 2;
+      var size = nameSize(lines);
+      var gap = size + 3;
       var startY = 104 - ((lines.length - 1) * gap) / 2;
       core = lines.map(function (line, n) {
         return '<text x="100" y="' + (startY + n * gap).toFixed(1) +
@@ -1022,7 +1078,7 @@
     if ((step && step.type === "arrive") || (progress.distanceToEnd <= NAV_ARRIVE_M && route.standName)) {
       if (route.standName && !spoken.arrive) {
         spoken.arrive = 1;
-        out.push({ id: "arrive", text: "Arriving at " + route.standName + "." });
+        out.push({ id: "arrive", text: arrivalLine(route.standName, route.sells) });
       }
       return out;
     }
@@ -1191,6 +1247,183 @@
     ];
   }
 
+  function displayName(stand) {
+    if (!stand) return "";
+    if (stand.stampName) return String(stand.stampName).trim();
+    return String(stand.crawlName || stand.name || "").trim();
+  }
+
+  function spokenDistance(meters) {
+    if (meters == null || !isFinite(meters) || meters < 40) return "";
+    var miles = meters / 1609.344;
+    if (miles < 0.1) {
+      var feet = Math.round(meters * 3.28084 / 50) * 50;
+      if (feet < 100) feet = 100;
+      return feet + " feet";
+    }
+    if (miles < 0.75) return "half a mile";
+    if (miles < 1.4) return "a mile";
+    var whole = Math.round(miles);
+    if (Math.abs(miles - whole) < 0.15) return whole + (whole === 1 ? " mile" : " miles");
+    return (Math.round(miles * 10) / 10).toFixed(1) + " miles";
+  }
+
+  function welcomeLine(standName, meters) {
+    var name = String(standName || "").trim() || "the first stop";
+    var line = "Welcome to the Ramona Farm Stand Christmas Crawl! Your first stop is " + name;
+    var dist = spokenDistance(meters);
+    if (dist) line += ", about " + dist + " away";
+    return line + ". Let's go!";
+  }
+
+  function arrivalLine(standName, sells) {
+    var name = String(standName || "").trim() || "this stand";
+    var line = "You've arrived at " + name + "!";
+    var about = String(sells || "").replace(/\s+/g, " ").trim();
+    if (!about) return line + " Enjoy your visit!";
+    if (/[.!?]$/.test(about)) return line + " " + about;
+    about = about.charAt(0).toLowerCase() + about.slice(1);
+    return line + " They've got " + about + ".";
+  }
+
+  function stampSpeech(nextName, meters) {
+    var name = String(nextName || "").trim();
+    if (!name) {
+      return "That's every stop! Thanks for joining the Ramona Farm Stand Christmas Crawl. Merry Christmas!";
+    }
+    var dist = spokenDistance(meters);
+    if (dist) return "Stamped! Next up is " + name + ", about " + dist + " away.";
+    return "Stamped! Next up is " + name + ".";
+  }
+
+  /* iPhone Safari only speaks if cancel(), resume(), and speak() run
+     inside the tap, in that order, before any await. The utterance has
+     to stay referenced or the phone throws it away. resume() every few
+     seconds keeps a long line from dying at the 15 second mark. */
+  function createSpeaker(synth, Utterance, hooks) {
+    hooks = hooks || {};
+    var queue = [];
+    var held = [];
+    var speaking = false;
+    var heard = false;
+    var resumeTimer = null;
+    var watchTimer = null;
+
+    function later(fn, ms) {
+      if (hooks.setTimeout) return hooks.setTimeout(fn, ms);
+      var id = setTimeout(fn, ms);
+      if (id && id.unref) id.unref();
+      return id;
+    }
+    function forget(id) {
+      if (id == null) return;
+      if (hooks.clearTimeout) hooks.clearTimeout(id);
+      else clearTimeout(id);
+    }
+    function every(fn, ms) {
+      if (hooks.setInterval) return hooks.setInterval(fn, ms);
+      var id = setInterval(fn, ms);
+      if (id && id.unref) id.unref();
+      return id;
+    }
+    function stopEvery(id) {
+      if (id == null) return;
+      if (hooks.clearInterval) hooks.clearInterval(id);
+      else clearInterval(id);
+    }
+    function voices() {
+      try { return (synth && synth.getVoices && synth.getVoices()) || []; }
+      catch (e) { return []; }
+    }
+    function pickVoice() {
+      var list = voices();
+      var i, en = null;
+      for (i = 0; i < list.length; i++) {
+        var lang = String(list[i].lang || "").replace("_", "-").toLowerCase();
+        if (lang === "en-us") return list[i];
+        if (!en && lang.indexOf("en") === 0) en = list[i];
+      }
+      return en;
+    }
+    function done(u) {
+      var i = held.indexOf(u);
+      if (i >= 0) held.splice(i, 1);
+      speaking = false;
+      stopEvery(resumeTimer);
+      resumeTimer = null;
+      if (queue.length) say(queue.shift(), false);
+    }
+    function say(text, gesture) {
+      if (!synth || typeof Utterance !== "function") return false;
+      var u = new Utterance(text);
+      u.lang = "en-US";
+      u.rate = 1;
+      u.pitch = 1;
+      var voice = pickVoice();
+      if (voice) u.voice = voice;
+      held.push(u);
+      u.onend = function () { done(u); };
+      u.onerror = function () { done(u); };
+      u.onstart = function () {
+        heard = true;
+        forget(watchTimer);
+        watchTimer = null;
+        if (hooks.onStart) hooks.onStart();
+      };
+      try {
+        if (gesture) {
+          if (synth.cancel) synth.cancel();
+          if (synth.resume) synth.resume();
+        } else if (synth.paused && synth.resume) {
+          synth.resume();
+        }
+        synth.speak(u);
+        speaking = true;
+        stopEvery(resumeTimer);
+        resumeTimer = every(function () {
+          try {
+            if (synth.resume && (synth.speaking || synth.pending || speaking)) synth.resume();
+          } catch (e) {}
+        }, 10000);
+        return true;
+      } catch (e) {
+        done(u);
+        return false;
+      }
+    }
+    function speak(text, opts) {
+      opts = opts || {};
+      if (!text) return false;
+      if (opts.gesture) {
+        queue.length = 0;
+        heard = false;
+        var ok = say(text, true);
+        forget(watchTimer);
+        watchTimer = later(function () {
+          watchTimer = null;
+          if (!heard && hooks.onNeedTap) hooks.onNeedTap();
+        }, 1500);
+        return ok;
+      }
+      queue.push(text);
+      if (!speaking) say(queue.shift(), false);
+      return true;
+    }
+    return {
+      speak: speak,
+      cancel: function () {
+        queue.length = 0;
+        speaking = false;
+        stopEvery(resumeTimer);
+        resumeTimer = null;
+        try { if (synth && synth.cancel) synth.cancel(); } catch (e) {}
+      },
+      preload: function () { voices(); },
+      pickVoice: pickVoice,
+      held: function () { return held.slice(); }
+    };
+  }
+
   function navBanner(progress, route) {
     if (!progress || !route) return null;
     var step = upcomingStep(route, progress) || {};
@@ -1261,6 +1494,12 @@
     routeCacheKey: routeCacheKey,
     cachedLeg: cachedLeg,
     routeAttemptPlan: routeAttemptPlan,
+    displayName: displayName,
+    spokenDistance: spokenDistance,
+    welcomeLine: welcomeLine,
+    arrivalLine: arrivalLine,
+    stampSpeech: stampSpeech,
+    createSpeaker: createSpeaker,
     navBanner: navBanner,
     navPrefs: navPrefs,
     haversine: haversine,

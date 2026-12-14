@@ -143,7 +143,12 @@
   }
 
   function keyOf(s) { return CrawlLogic.standKey(s); }
-  function shown(s) { return s ? (s.crawlName || s.name || "") : ""; }
+  function shown(s) {
+    if (!s) return "";
+    if (window.CrawlLogic && CrawlLogic.displayName) return CrawlLogic.displayName(s);
+    if (s.stampName) return s.stampName;
+    return s.crawlName || s.name || "";
+  }
   function isVis(s) { return !!state.visited[keyOf(s)]; }
   function isSkipped(s) { return !!(s && state.skipped[keyOf(s)]); }
   function isDone(s) { return isVis(s) || isSkipped(s); }
@@ -351,8 +356,13 @@
     if (s.sells) bits.push('<p class="pop-sells">' + esc(s.sells) + "</p>");
     if (s.hours) bits.push('<p class="pop-hours">' + esc(s.hours) + "</p>");
     if (s.address) bits.push('<p class="pop-addr">' + esc(s.address) + "</p>");
-    bits.push('<p class="pop-links"><a href="' + esc(directionsURL(s)) + '" target="_blank" rel="noopener">' +
-      esc(navLabel()) + "</a></p></div>");
+    var next = nextStop();
+    var ours = next && keyOf(next) === keyOf(s);
+    if (ours) {
+      bits.push('<p class="pop-links"><button type="button" class="pop-restart">Restart the tour</button></p></div>');
+    } else {
+      bits.push('<p class="pop-links"><a href="' + esc(directionsURL(s)) + '" target="_blank" rel="noopener">Open in Maps</a></p></div>');
+    }
     return bits.join("");
   }
 
@@ -665,22 +675,45 @@
       });
   }
 
+  function speaker() {
+    if (state.speaker) return state.speaker;
+    state.speaker = CrawlLogic.createSpeaker(window.speechSynthesis, window.SpeechSynthesisUtterance, {
+      onStart: function () { hideVoiceNudge(); },
+      onNeedTap: function () { showVoiceNudge(); }
+    });
+    return state.speaker;
+  }
+
   function speak(text, opts) {
     if (!text) return;
     if ((!opts || !opts.force) && state.voiceOn === false) return;
-    var synth = window.speechSynthesis;
-    if (!synth || typeof window.SpeechSynthesisUtterance !== "function") return;
-    try {
-      synth.cancel();
-      var utter = new SpeechSynthesisUtterance(text);
-      utter.lang = "en-US";
-      utter.rate = 1;
-      synth.speak(utter);
-    } catch (e) { /* voice is a bonus; the banner still shows the turn */ }
+    var box = speaker();
+    if (box) box.speak(text, opts || {});
   }
 
   function cancelSpeech() {
-    try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
+    if (state.speaker) state.speaker.cancel();
+  }
+
+  function showVoiceNudge() {
+    if (state.voiceOn === false) return;
+    var node = document.getElementById("voice-nudge");
+    if (!node) return;
+    node.hidden = false;
+    node.classList.remove("is-off");
+  }
+
+  function hideVoiceNudge() {
+    var node = document.getElementById("voice-nudge");
+    if (!node) return;
+    node.hidden = true;
+    node.classList.add("is-off");
+  }
+
+  function welcomeNow() {
+    var next = nextStop();
+    var meters = (state.user && next && CrawlLogic.located(next)) ? CrawlLogic.haversine(state.user, next) : null;
+    return CrawlLogic.welcomeLine(shown(next), meters);
   }
 
   function arrowAngle(modifier) {
@@ -825,6 +858,7 @@
     state.rerouting = false;
     state.nav = parsed;
     state.nav.standName = shown(next);
+    state.nav.sells = (next && next.sells) || "";
     if (speakDepart) {
       state.navSpoken = {};
       state.navAlong = null;
@@ -946,7 +980,6 @@
     showHere(false);
     drawUser();
     updateLegReadout();
-    maybeArrive();
     if (state.navOn && !state.legLoading) {
       var target = nextStop();
       if (!state.nav || !target || state.routedKey !== keyOf(target)) loadLeg("start");
@@ -960,6 +993,7 @@
     } else {
       followEdge();
     }
+    maybeArrive();
   }
 
   function showHere(on) {
@@ -1062,6 +1096,10 @@
   }
 
   function onForeground() {
+    try {
+      var synth = window.speechSynthesis;
+      if (synth && synth.resume && state.voiceOn !== false) synth.resume();
+    } catch (e) { /* voice can wait for the next tap */ }
     if (!state.active || complete()) return;
     var now = Date.now();
     requestWake();
@@ -1172,6 +1210,12 @@
         : "That was the last stand.";
     }
     if (el.celNext) el.celNext.textContent = nxt ? "On to the next stand" : "Done";
+    if (!state.navSpoken.arrive) {
+      state.navSpoken.arrive = 1;
+      speak(CrawlLogic.arrivalLine(shown(stand), stand && stand.sells));
+    }
+    var away = (state.user && nxt && CrawlLogic.located(nxt)) ? CrawlLogic.haversine(state.user, nxt) : null;
+    speak(CrawlLogic.stampSpeech(nxt ? shown(nxt) : "", away));
     paintStamp(stand);
     openCelebrate();
     pressStamp();
@@ -1452,13 +1496,12 @@
       el.addr.textContent = next.address || "";
       el.hours.textContent = next.hours || "";
       show(el.hours, !!next.hours);
-      if (el.nav) {
-        el.nav.href = directionsURL(next);
-        el.nav.textContent = navLabel();
-      }
+      if (el.nav) el.nav.textContent = "Restart the tour";
       updateLegReadout();
     }
-    show(el.nav, !!(state.active && next));
+    /* In-app directions, not Apple or Google Maps. The Maps handoff
+       stays on the “unavailable” line only. */
+    show(el.nav, !!(state.active && next && !state.navOn));
     show(el.skip, !!(state.active && next));
     show(el.note, false);
 
@@ -1539,8 +1582,26 @@
 
   function beginTour() {
     state.navOn = true;
-    speak("Directions are on. Keep this page open.", { force: true });
+    speak(welcomeNow(), { force: true, gesture: true });
     startWatch();
+  }
+
+  function voiceTap() {
+    state.voiceOn = true;
+    var next = nextStop();
+    var meters = (state.user && next && CrawlLogic.located(next)) ? CrawlLogic.haversine(state.user, next) : null;
+    var line;
+    if (!state.active || visitedCount() === 0) line = CrawlLogic.welcomeLine(shown(next), meters);
+    else if (!next) line = CrawlLogic.stampSpeech("", null);
+    else {
+      var dist = CrawlLogic.spokenDistance(meters);
+      line = dist
+        ? "Voice on. Next up is " + shown(next) + ", about " + dist + " away."
+        : "Voice on. Next up is " + shown(next) + ".";
+    }
+    speak(line, { force: true, gesture: true });
+    save();
+    renderNav();
   }
 
   function endNav() {
@@ -1554,10 +1615,13 @@
 
   function toggleVoice() {
     state.voiceOn = state.voiceOn === false;
-    if (state.voiceOn) speak("Voice on.", { force: true });
-    else cancelSpeech();
-    save();
-    renderNav();
+    if (state.voiceOn) voiceTap();
+    else {
+      cancelSpeech();
+      hideVoiceNudge();
+      save();
+      renderNav();
+    }
   }
 
   function bind() {
@@ -1587,10 +1651,19 @@
       restartWatch();
     });
     if (el.start) el.start.addEventListener("click", beginTour);
+    if (el.nav) el.nav.addEventListener("click", beginTour);
+    document.addEventListener("click", function (e) {
+      var again = e.target.closest ? e.target.closest(".pop-restart") : null;
+      if (!again) return;
+      e.preventDefault();
+      beginTour();
+    });
     var navVoice = document.getElementById("nav-voice");
     var navEnd = document.getElementById("nav-end");
     var navResume = document.getElementById("nav-resume");
     if (navVoice) navVoice.addEventListener("click", toggleVoice);
+    var voiceTapBtn = document.getElementById("voice-tap");
+    if (voiceTapBtn) voiceTapBtn.addEventListener("click", voiceTap);
     if (navEnd) navEnd.addEventListener("click", endNav);
     if (navResume) navResume.addEventListener("click", beginTour);
     if (el.end) el.end.addEventListener("click", endTour);
@@ -1911,6 +1984,7 @@
     refreshRoute();
     openHash();
     if (state.active) startWatch();
+    if (state.active && state.voiceOn !== false) showVoiceNudge();
     /* ?start=1 comes from the big button. Begin at once so they are not
        asked to tap Start a second time. */
     if (tourAllowed && /[?&]start=1(?:&|$)/.test(location.search)) {
@@ -1924,6 +1998,17 @@
     if (el.progress) el.progress.textContent = "";
     if (el.idle) el.idle.textContent = "Refresh the page.";
   }
+
+  (function prepVoices() {
+    var synth = window.speechSynthesis;
+    if (!synth) return;
+    try { if (synth.getVoices) synth.getVoices(); } catch (e) {}
+    if (synth.addEventListener) {
+      synth.addEventListener("voiceschanged", function () {
+        try { if (synth.getVoices) synth.getVoices(); } catch (err) {}
+      });
+    }
+  })();
 
   grab();
   if (el.progress) el.progress.textContent = "Loading…";

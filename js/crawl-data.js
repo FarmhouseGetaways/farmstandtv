@@ -63,31 +63,36 @@
     });
   }
 
-  /* A private lineup entry can carry its own logo. If it does not, use
-     the logo already stored on the public fallback for that same stand.
-     A shared handle is not enough. No logo means the stamp uses the name. */
-  function withFallbackLogo(entry, publicList, logic) {
-    if (!entry || typeof entry !== "object" || entry.logo) return entry;
+  /* A private lineup entry can carry its own logo and stamp spelling.
+     If it does not, use the one already stored on the public fallback
+     for that same stand. A shared handle is not enough. No logo means
+     the stamp draws the name. */
+  function withFallbackInk(entry, publicList, logic) {
+    if (!entry || typeof entry !== "object") return entry;
+    if (entry.logo && entry.stampName) return entry;
     var mine = [entry.name, entry.match].filter(Boolean);
     if (!mine.length || !publicList || !logic.isFirstStop) return entry;
-    var i, j, k;
-    for (i = 0; i < publicList.length; i++) {
+    var i, j, k, hit;
+    hit = null;
+    for (i = 0; i < publicList.length && !hit; i++) {
       var p = publicList[i];
-      if (!p || !p.logo) continue;
+      if (!p || (!p.logo && !p.stampName)) continue;
       var theirs = [p.name, p.match].filter(Boolean);
-      for (j = 0; j < mine.length; j++) {
+      for (j = 0; j < mine.length && !hit; j++) {
         for (k = 0; k < theirs.length; k++) {
-          if (logic.isFirstStop({ name: mine[j] }, theirs[k])) {
-            var copy = {};
-            var key;
-            for (key in entry) if (Object.prototype.hasOwnProperty.call(entry, key)) copy[key] = entry[key];
-            copy.logo = p.logo;
-            return copy;
-          }
+          if (logic.isFirstStop({ name: mine[j] }, theirs[k])) { hit = p; break; }
         }
       }
     }
-    return entry;
+    if (!hit) return entry;
+    if (entry.logo && (entry.stampName || !hit.stampName)) return entry;
+    if (!entry.logo && !hit.logo && (entry.stampName || !hit.stampName)) return entry;
+    var copy = {};
+    var key;
+    for (key in entry) if (Object.prototype.hasOwnProperty.call(entry, key)) copy[key] = entry[key];
+    if (!copy.logo && hit.logo) copy.logo = hit.logo;
+    if (!copy.stampName && hit.stampName) copy.stampName = hit.stampName;
+    return copy;
   }
 
   function loadCrawl() {
@@ -99,7 +104,7 @@
       var allowPrivate = config.showStands === true || !!preview;
       return loadPrivateLineup(allowPrivate).then(function (privateList) {
         var participants = privateList
-          ? privateList.map(function (entry) { return withFallbackLogo(entry, config.participants || [], logic); })
+          ? privateList.map(function (entry) { return withFallbackInk(entry, config.participants || [], logic); })
           : (config.participants || []);
         var result = logic.matchParticipants(feed.stands, participants);
         logic.applyHideHours(result.matched, config.hideHours);

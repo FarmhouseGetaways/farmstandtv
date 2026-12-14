@@ -141,10 +141,16 @@ test("the crawl lineup matches stands we already have an address for", function 
   found.matched.forEach(function (s) { assert.equal(L.located(s), true); });
   assert.equal(found.matched[1].crawlName, "The Coop Farm Stand");
   assert.equal(found.matched[1].name, "The Coop");
+  assert.equal(found.matched[1].logo, "/images/stands/the-coop-farm-stand.webp");
   var barnLogo = found.matched.filter(function (s) { return s.name === "Mini Barn Market"; })[0];
   assert.equal(barnLogo.logo, "/images/stands/mini-barn-market.webp");
   var meyers = found.matched.filter(function (s) { return s.name === "Meyers Homestead"; })[0];
   assert.equal(meyers.logo, "/images/stands/meyers-homestead.webp");
+  var amor = found.matched.filter(function (s) { return s.name === "Amor Mi Vida Farm"; })[0];
+  assert.equal(amor.logo, "/images/stands/amor-mi-vida-farm.webp");
+  var happy = found.matched.filter(function (s) { return s.name === "Happy Homestead Farmstand"; })[0];
+  assert.equal(happy.logo, "/images/stands/happy-homestead.webp");
+  assert.equal(found.matched.filter(function (s) { return s.name === "California Farm Life"; })[0].logo, undefined);
   assert.equal(found.matched[2].name, "Magnolia Ln Market");
   var shuffled = found.matched.slice().reverse();
   var pinned = L.pinFirst(shuffled, "mini-barn-market");
@@ -549,7 +555,7 @@ test("turn prompts, off-route rerouting, and arrival follow the leg", function (
   assert.equal(said[2], "Turn left onto Dye Road.");
   var nearEnd = at(0, 320);
   assert.ok(nearEnd.distanceToEnd < L.NAV_ARRIVE_M);
-  assert.equal(said[3], "Arriving at The Coop Farm Stand.");
+  assert.equal(said[3], "You've arrived at The Coop Farm Stand! Enjoy your visit!");
   at(0, 360);
   assert.equal(said.length, 4);
 
@@ -696,14 +702,111 @@ test("a directory logo is used in the stamp, and a stand without one falls back 
     name: "Second Stop",
     lat: 33.04,
     lng: -116.95,
-    logo: "/images/stands/second.webp"
+    logo: "/images/stands/second.webp",
+    stampName: "Second Stop"
   }]);
   assert.equal(pinned.matched[0].crawlOnly, true);
   assert.equal(pinned.matched[0].logo, "/images/stands/second.webp");
+  assert.equal(pinned.matched[0].stampName, "Second Stop");
   assert.match(L.stampMarkup(pinned.matched[0], { id: "pin" }), /second\.webp/);
   var bare = L.matchParticipants([], [{ name: "Second Stop", lat: 33.04, lng: -116.95 }]);
   assert.equal(bare.matched[0].logo, undefined);
+  assert.equal(bare.matched[0].stampName, undefined);
   var bareInk = L.stampMarkup(bare.matched[0], { id: "bare" });
   assert.equal(bareInk.indexOf("<image"), -1);
   assert.match(bareInk, /Second Stop/);
+  var listed = {
+    crawlName: "Magnolia Lane Market",
+    name: "Magnolia Ln Market",
+    stampName: "Magnolia Lane Market Farmstand"
+  };
+  var magInk = L.stampMarkup(listed, { id: "mag" });
+  assert.match(magInk, />Magnolia</);
+  assert.match(magInk, />Lane Market</);
+  assert.match(magInk, />Farmstand</);
+  var sophInk = L.stampMarkup({
+    crawlName: "Sophia's Sweet & Savory Kitchen",
+    stampName: "Sophia's Sweet & Savory Kitchen"
+  }, { id: "soph" });
+  assert.match(sophInk, />Sophia's</);
+  assert.match(sophInk, />Sweet &amp; Savory</);
+  assert.match(sophInk, />Kitchen</);
+  assert.equal(sophInk.indexOf(">&"), -1);
+  var cornerInk = L.stampMarkup({
+    crawlName: "The Corner Coop and Bakery",
+    stampName: "The Corner Coop & Bakery"
+  }, { id: "corner" });
+  assert.match(cornerInk, />The Corner</);
+  assert.match(cornerInk, />Coop &amp; Bakery</);
+  assert.equal(cornerInk.indexOf(" and "), -1);
+  var farmInk = L.stampMarkup({
+    crawlName: "California Farm Life",
+    stampName: "California Farm Life"
+  }, { id: "cfl" });
+  assert.match(farmInk, />California</);
+  assert.match(farmInk, />Farm Life</);
+  assert.equal(farmInk.indexOf("California.farm"), -1);
+  var carriedName = L.matchParticipants(
+    [{ name: "Magnolia Ln Market" }],
+    [{ name: "Magnolia Lane Market", match: "Magnolia Ln Market", stampName: "Magnolia Lane Market Farmstand" }]
+  );
+  assert.equal(carriedName.matched[0].crawlName, "Magnolia Lane Market");
+  assert.equal(carriedName.matched[0].stampName, "Magnolia Lane Market Farmstand");
+  assert.equal(carriedName.matched[0].name, "Magnolia Ln Market");
+});
+
+test("the host speaks from the tap, and only mentions goods we actually have", function () {
+  assert.equal(L.displayName({ stampName: "The Coop", crawlName: "The Coop Farm Stand", name: "The Coop" }), "The Coop");
+  var welcome = L.welcomeLine("Mini Barn Market", 3200);
+  assert.match(welcome, /^Welcome to the Ramona Farm Stand Christmas Crawl!/);
+  assert.match(welcome, /Your first stop is Mini Barn Market, about 2 miles away\. Let's go!/);
+  assert.equal(welcome.indexOf("self-guided"), -1);
+  assert.equal(L.welcomeLine("Mini Barn Market", null),
+    "Welcome to the Ramona Farm Stand Christmas Crawl! Your first stop is Mini Barn Market. Let's go!");
+  assert.equal(L.arrivalLine("Wild Hearts Bakery", "bread and pies"),
+    "You've arrived at Wild Hearts Bakery! They've got bread and pies.");
+  assert.equal(L.arrivalLine("Wild Hearts Bakery", ""),
+    "You've arrived at Wild Hearts Bakery! Enjoy your visit!");
+  assert.equal(L.stampSpeech("The Coop Farm Stand", 1609),
+    "Stamped! Next up is The Coop Farm Stand, about a mile away.");
+  assert.match(L.stampSpeech("", null), /That's every stop!/);
+  assert.match(L.stampSpeech("", null), /Merry Christmas!/);
+  assert.equal(L.stampSpeech("", null).indexOf("self-guided"), -1);
+
+  var calls = [];
+  var heard = false;
+  var needTap = false;
+  var timers = [];
+  function Utterance(text) { this.text = text; }
+  var synth = {
+    cancel: function () { calls.push("cancel"); },
+    resume: function () { calls.push("resume"); },
+    speak: function (u) { calls.push("speak:" + u.text); },
+    getVoices: function () { return [{ lang: "en-US", name: "Samantha" }, { lang: "en-GB", name: "Daniel" }]; },
+    speaking: false,
+    paused: true,
+    pending: false
+  };
+  var speaker = L.createSpeaker(synth, Utterance, {
+    setTimeout: function (fn, ms) { timers.push({ fn: fn, ms: ms }); return timers.length; },
+    clearTimeout: function () {},
+    setInterval: function () { return 0; },
+    clearInterval: function () {},
+    onStart: function () { heard = true; },
+    onNeedTap: function () { needTap = true; }
+  });
+  var line = L.welcomeLine("Mini Barn Market", null);
+  function onClick() {
+    speaker.speak(line, { gesture: true, force: true });
+  }
+  onClick();
+  assert.deepEqual(calls, ["cancel", "resume", "speak:" + line]);
+  assert.equal(speaker.held()[0].voice.name, "Samantha");
+  assert.equal(speaker.held()[0].rate, 1);
+  assert.equal(timers[0].ms, 1500);
+  timers[0].fn();
+  assert.equal(needTap, true);
+  assert.equal(heard, false);
+  speaker.held()[0].onstart();
+  assert.equal(heard, true);
 });
