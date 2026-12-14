@@ -744,8 +744,8 @@
     var logoBox = 0;
     var logoCy = 100;
     if (logo) {
-      logoBox = mini ? 86 : 104;
-      var yShift = mini ? 0 : -4;
+      logoBox = mini ? 86 : 72;
+      var yShift = mini ? 0 : -16;
       logoCy = 100 + yShift;
       var xy = 100 - logoBox / 2;
       /* Cream plate under the mark. A transparent logo needs it. One that
@@ -758,7 +758,7 @@
         '<circle cx="100" cy="' + logoCy + '" r="' + (logoBox / 2) +
         '" fill="none" stroke="#8E2432" stroke-width="1.15" opacity=".7"/>';
       if (!mini) {
-        core += '<text x="100" y="168" text-anchor="middle" font-family="Karla, sans-serif" font-size="11" font-weight="700" letter-spacing="1.6" fill="#8E2432">STAMPED</text>';
+        core += '<text x="100" y="' + (logoCy + logoBox / 2 + 14) + '" text-anchor="middle" font-family="Karla, sans-serif" font-size="11" font-weight="700" letter-spacing="1.4" fill="#8E2432">STAMPED</text>';
       }
     } else if (mini) {
       core = '<text x="100" y="108" text-anchor="middle" font-family="Georgia, serif" font-size="42" fill="#8E2432">' +

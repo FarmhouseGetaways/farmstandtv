@@ -1213,6 +1213,8 @@
     if (state.locating && !geo.denied()) armWatch();
     save();
     setStatus(finishMessage());
+    var recenterDone = document.getElementById("recenter");
+    if (recenterDone) { recenterDone.hidden = true; recenterDone.classList.add("is-off"); }
     render();
     refreshRoute();
   }
@@ -1772,6 +1774,8 @@
     state.navMiss = false;
     cancelSpeech();
     setStatus("Directions ended.");
+    var recenterBtn = document.getElementById("recenter");
+    if (recenterBtn) { recenterBtn.hidden = true; recenterBtn.classList.add("is-off"); }
     save();
     render();
     refreshRoute();
