@@ -1268,7 +1268,8 @@
   function finishLine(stamped, skipped) {
     stamped = stamped || 0;
     skipped = skipped || 0;
-    if (!skipped && stamped > 0) return "Merry Christmas! You collected every stamp.";
+    if (!stamped) return "Merry Christmas! Thanks for crawling with us.";
+    if (!skipped) return "Merry Christmas! You collected every stamp.";
     if (stamped === 1) return "Merry Christmas! You collected 1 stamp.";
     return "Merry Christmas! You collected " + stamped + " stamps.";
   }

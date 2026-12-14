@@ -345,6 +345,7 @@ test("sitting still does not expire the tour, and the status leaves the start li
   assert.equal(L.finishLine(14, 0), "Merry Christmas! You collected every stamp.");
   assert.equal(L.finishLine(3, 2), "Merry Christmas! You collected 3 stamps.");
   assert.equal(L.finishLine(1, 1), "Merry Christmas! You collected 1 stamp.");
+  assert.equal(L.finishLine(0, 14), "Merry Christmas! Thanks for crawling with us.");
 });
 
 function FakeGeo() {
