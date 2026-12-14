@@ -2299,6 +2299,7 @@
     state.welcomed = !!(raw && raw.welcomed);
     initMap();
     bind();
+    ensureRouteCache();
     render();
     refreshRoute();
     openHash();
