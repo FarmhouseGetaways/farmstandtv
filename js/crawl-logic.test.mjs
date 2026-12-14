@@ -704,8 +704,10 @@ test("the host speaks from the tap, and only mentions goods we actually have", f
     "You've arrived at Wild Hearts Bakery! They've got bread and pies.");
   assert.equal(L.arrivalLine("Wild Hearts Bakery", ""),
     "You've arrived at Wild Hearts Bakery! Enjoy your visit!");
-  assert.equal(L.stampSpeech("The Coop Farm Stand", 1609),
-    "Stamped! Next up is The Coop Farm Stand, about a mile away.");
+  assert.equal(L.stampSpeech("The Coop Farm Stand", 240),
+    "Stamped! Next up is The Coop Farm Stand, about 4 minutes.");
+  assert.equal(L.stampSpeech("The Coop Farm Stand", null),
+    "Stamped! Next up is The Coop Farm Stand.");
   assert.match(L.stampSpeech("", null), /That's every stop!/);
   assert.match(L.stampSpeech("", null), /Merry Christmas!/);
   assert.equal(L.stampSpeech("", null).indexOf("self-guided"), -1);

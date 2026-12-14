@@ -35,7 +35,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#7E1E2E">
 <link rel="stylesheet" href="/css/site.css?v=20261214b">
-<link rel="stylesheet" href="/css/crawl.css?v=20261214c">
+<link rel="stylesheet" href="/css/crawl.css?v=20261214d">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 </head>
 <body class="crawl crawl-tour tour-can-start">
@@ -76,7 +76,7 @@
       <p id="nav-miss" class="nav-miss is-off" hidden><a id="nav-miss-link" target="_blank" rel="noopener" href="#">Directions unavailable right now. Tap to open in Maps.</a></p>
       <div class="nav-actions">
         <button type="button" id="nav-voice">Mute voice</button>
-        <button type="button" id="nav-end">End directions</button>
+        <button type="button" id="nav-end">Pause the tour</button>
       </div>
     </div>
     <div id="crawlmap" role="region" aria-label="Christmas Crawl map"></div>
@@ -94,12 +94,12 @@
       <p id="tour-progress" class="tour-progress" aria-live="polite">Loading the stands&hellip;</p>
       <div id="stamp-dots" class="stamp-dots"></div>
     </div>
-    <h1 class="tour-title">
+    <div class="tour-title">
       <picture>
         <source type="image/webp" srcset="/images/crawl/crawl-2026-logo-512.webp">
         <img class="tour-logo" src="/images/crawl/crawl-2026-logo-512.png" width="512" height="512" alt="Ramona Farm Stand Christmas Crawl 2026">
       </picture>
-    </h1>
+    </div>
     <p class="map-when">Dec 19–20, 2026 · 9 AM–5 PM</p>
     <p id="crawl-missing" class="crawl-missing" hidden></p>
     <p id="tour-idle" class="tour-lead">The tour starts at Mini Barn Market.</p>
@@ -112,10 +112,8 @@
       <p id="leg-hours" class="tour-hours is-off"></p>
       <p id="leg-note" class="tour-note is-off"></p>
       <div class="tour-actions">
-        <button type="button" id="leg-nav" class="btn btn-go tour-directions">Restart the tour</button>
-        <p id="here-fallback" class="here-fallback is-off"><button type="button" id="here-btn">I'm here</button></p>
-        <a id="leg-maps" class="leg-maps is-off" target="_blank" rel="noopener">Open in Apple Maps</a>
-        <p id="loc-help" class="loc-help is-off">Turn on Location: Settings, then Safari, then Location, then Allow.</p>
+        <button type="button" id="leg-nav" class="btn btn-go tour-directions">Resume the tour</button>
+        <button type="button" id="own-nav" class="own-nav">Use your own navigation</button>
       </div>
     </div>
 
@@ -129,7 +127,7 @@
     </div>
     <div id="more-panel" class="more-panel" hidden>
       <button id="btn-order" type="button">Change the order</button>
-      <button id="btn-end" class="tour-end is-off" type="button">Pause the tour</button>
+      <button id="btn-end" class="is-off" type="button" hidden>Pause the tour</button>
       <p class="order-starts">Change where you begin? This replaces your order.</p>
       <button type="button" data-reset="west">West side</button>
       <button type="button" data-reset="east">East side</button>
@@ -142,16 +140,29 @@
     </div>
 
     <p class="tour-fine">More stands are joining every week. <a href="/crawl2026">About the crawl</a></p>
-    <button id="btn-fresh" class="btn btn-go is-off" type="button">Start a new tour</button>
+    <button id="btn-back" class="btn btn-go is-off" type="button">Go back to skipped stops</button>
+    <button id="btn-fresh" class="btn btn-line is-off" type="button">Start a new tour</button>
     <noscript><p><a href="/crawl2026">Back to the crawl.</a></p></noscript>
   </aside>
 </main>
 
-<button type="button" id="loc-paused" class="loc-paused is-off" hidden>Location paused, tap to resume</button>
+<div id="loc-off" class="loc-off is-off" hidden>
+  <p id="loc-paused" class="loc-off-text">Location is off. Turn on Location: Settings, then Safari, then Location, then Allow.</p>
+  <div class="loc-off-actions">
+    <button type="button" id="here-btn">I've arrived</button>
+    <button type="button" id="loc-own-nav" class="own-nav">Use your own navigation</button>
+  </div>
+</div>
 <div id="voice-nudge" class="voice-nudge is-off" hidden>
   <button type="button" id="voice-tap">Tap to turn on voice</button>
   <p>No sound? Check that your ringer switch is on and the volume is up.</p>
 </div>
+
+<dialog id="maps-pick" class="maps-pick">
+  <p id="maps-pick-title">Use your own navigation</p>
+  <div id="maps-pick-links"></div>
+  <button type="button" id="maps-pick-x">Close</button>
+</dialog>
 
 <aside id="pin-card" class="pin-card is-off" aria-labelledby="pin-card-title" hidden>
   <button type="button" id="pin-card-x" class="pin-card-x" aria-label="Close">×</button>
@@ -165,7 +176,7 @@
   <p class="kicker">You’re here</p>
   <h2 id="cel-name"></h2>
   <p id="cel-detail"></p>
-  <button id="cel-next" class="btn btn-go" type="button">On to the next stand</button>
+  <button id="cel-next" class="btn btn-go" type="button">On to the next stop</button>
 </dialog>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
