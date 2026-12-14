@@ -1167,6 +1167,26 @@
     };
   }
 
+  /* A saved road is only usable when the person is actually at the
+     stand it leaves from. Anywhere else is routed live from the GPS
+     fix. The position marker stays on that fix, not on the stand. */
+  var SAVED_LEG_NEAR_M = 200;
+
+  function savedLegFromUser(cache, user, stands, next) {
+    if (!located(user) || !located(next)) return null;
+    var nextKey = standKey(next);
+    var best = null;
+    var bestD = SAVED_LEG_NEAR_M;
+    (stands || []).forEach(function (s) {
+      if (!located(s)) return;
+      if (standKey(s) === nextKey) return;
+      var d = haversine(user, s);
+      if (d < bestD) { bestD = d; best = s; }
+    });
+    if (!best) return null;
+    return cachedLeg(cache, best, next);
+  }
+
   /* Live routing is only for a reroute or a leg we did not precompute.
      The demo server, then the same call again, then the FOSSGIS server.
      No key and no account. */
@@ -1424,6 +1444,8 @@
     shouldReroute: shouldReroute,
     routeCacheKey: routeCacheKey,
     cachedLeg: cachedLeg,
+    savedLegFromUser: savedLegFromUser,
+    SAVED_LEG_NEAR_M: SAVED_LEG_NEAR_M,
     routeAttemptPlan: routeAttemptPlan,
     displayName: displayName,
     spokenDistance: spokenDistance,
