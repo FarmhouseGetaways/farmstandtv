@@ -982,16 +982,52 @@
     return "Continue";
   }
 
+  /* The first road you actually drive, skipping a nameless shuffle
+     out of the parking spot. The stand name stays on the time line. */
+  function drivingStep(route) {
+    var steps = (route && route.steps) || [];
+    var i;
+    for (i = 0; i < steps.length; i++) {
+      if (steps[i].type === "arrive") break;
+      if (roadName(steps[i].name)) return steps[i];
+    }
+    return steps[0] || null;
+  }
+
+  function headCue(route) {
+    var step = drivingStep(route);
+    var name = roadName(step && step.name);
+    var bearing = step && step.bearing != null && isFinite(step.bearing) ? step.bearing : null;
+    var dir = compassName(bearing);
+    var text = dir && name ? "Head " + dir + " on " + name
+      : name ? "Head out on " + name
+      : dir ? "Head " + dir
+      : "Head out";
+    return { text: text, bearing: bearing };
+  }
+
   function departPrompt(route) {
-    var stand = route && route.standName ? route.standName : "the next stop";
-    var step = route && route.steps && route.steps[0];
-    if (!step || step.type !== "depart") return "Head toward " + stand + ".";
-    var name = roadName(step.name);
-    var dir = compassName(step.bearing);
-    if (dir && name) return "Head " + dir + " on " + name + ".";
-    if (name) return "Head out on " + name + ".";
-    if (dir) return "Head " + dir + " toward " + stand + ".";
-    return "Head toward " + stand + ".";
+    var steps = (route && route.steps) || [];
+    if (!steps.length || steps[0].type !== "depart") return "Head out.";
+    return headCue(route).text + ".";
+  }
+
+  /* Up is north. A head instruction turns with the compass. A turn
+     uses the maneuver: left, right, slight, sharp, U-turn, or straight. */
+  function maneuverArrow(card) {
+    if (!card) return 0;
+    if (card.head && card.bearing != null && isFinite(card.bearing)) {
+      return ((card.bearing % 360) + 360) % 360;
+    }
+    var mod = card.modifier || "straight";
+    if (mod === "uturn") return 180;
+    if (mod === "sharp left") return -135;
+    if (mod === "left") return -90;
+    if (mod === "slight left") return -40;
+    if (mod === "slight right") return 40;
+    if (mod === "right") return 90;
+    if (mod === "sharp right") return 135;
+    return 0;
   }
 
   /* The step you are on already happened. The banner and the voice
@@ -1413,18 +1449,38 @@
 
   function navBanner(progress, route) {
     if (!progress || !route) return null;
+    var steps = route.steps || [];
+    var cur = steps[progress.stepIndex] || {};
     var step = upcomingStep(route, progress) || {};
-    var street = roadName(step.name) || route.standName || "Next stop";
-    if (step.type === "arrive" || progress.distanceToEnd <= NAV_ARRIVE_M) {
+    var street = roadName(step.name) || "";
+    if (step.type === "arrive" || cur.type === "arrive" || progress.distanceToEnd <= NAV_ARRIVE_M) {
       return {
         modifier: "straight",
-        street: route.standName || street,
+        bearing: null,
+        head: false,
+        street: "Arriving",
         distance: progress.distanceToEnd,
         arriving: true
       };
     }
+    /* A few yards of unnamed depart is not a turn. Say the road you
+       are heading onto, and point the arrow along that road. */
+    if (cur.type === "depart" && progress.distanceToManeuver < 80) {
+      var head = headCue(route);
+      return {
+        modifier: "straight",
+        bearing: head.bearing,
+        head: head.bearing != null,
+        street: head.text,
+        distance: progress.distanceToManeuver,
+        arriving: false
+      };
+    }
+    if (!street) street = turnClause(step);
     return {
       modifier: step.modifier || "straight",
+      bearing: null,
+      head: false,
       street: street,
       distance: progress.distanceToManeuver,
       arriving: false
@@ -1472,6 +1528,7 @@
     NAV_OFF_M: NAV_OFF_M,
     roadName: roadName,
     departPrompt: departPrompt,
+    maneuverArrow: maneuverArrow,
     duePrompts: duePrompts,
     turnClause: turnClause,
     parseOsrmRoute: parseOsrmRoute,

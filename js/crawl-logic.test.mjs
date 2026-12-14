@@ -508,6 +508,38 @@ test("turn prompts, off-route rerouting, and arrival follow the leg", function (
   assert.equal(banner.street, "Dye Road");
   assert.equal(banner.modifier, "left");
   assert.equal(banner.arriving, false);
+  assert.equal(banner.head, false);
+  assert.equal(L.maneuverArrow(banner), -90);
+
+  var unnamed = {
+    coords: route.coords,
+    meters: route.meters,
+    seconds: route.seconds,
+    standName: route.standName,
+    steps: [
+      { type: "depart", modifier: "left", name: "", bearing: 307, distance: 8, startM: 0, endM: 8 },
+      { type: "turn", modifier: "right", name: "Whirlwind Lane", bearing: 32, distance: 1592, startM: 8, endM: 1600 },
+      route.steps[1],
+      route.steps[2]
+    ]
+  };
+  var leaving = L.navBanner(L.routeProgress(origin, unnamed, null), unnamed);
+  assert.equal(leaving.street, "Head northeast on Whirlwind Lane");
+  assert.equal(leaving.head, true);
+  assert.equal(L.maneuverArrow(leaving), 32);
+  assert.equal(leaving.street.indexOf("Coop"), -1);
+  assert.equal(L.departPrompt(unnamed), "Head northeast on Whirlwind Lane.");
+
+  assert.equal(L.maneuverArrow({ modifier: "straight" }), 0);
+  assert.equal(L.maneuverArrow({ modifier: "slight left" }), -40);
+  assert.equal(L.maneuverArrow({ modifier: "left" }), -90);
+  assert.equal(L.maneuverArrow({ modifier: "sharp left" }), -135);
+  assert.equal(L.maneuverArrow({ modifier: "uturn" }), 180);
+  assert.equal(L.maneuverArrow({ modifier: "sharp right" }), 135);
+  assert.equal(L.maneuverArrow({ modifier: "right" }), 90);
+  assert.equal(L.maneuverArrow({ modifier: "slight right" }), 40);
+  assert.equal(L.maneuverArrow({ head: true, bearing: 307 }), 307);
+  assert.equal(L.maneuverArrow({ head: true, bearing: -20 }), 340);
 
   var off = northOf(lat, lng, 90);
   var mid = L.routeProgress(off, route, null);

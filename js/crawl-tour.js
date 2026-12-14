@@ -770,7 +770,9 @@
     var eta = document.getElementById("nav-eta");
     var arrow = document.getElementById("nav-arrow");
     var voiceBtn = document.getElementById("nav-voice");
-    if (voiceBtn) voiceBtn.textContent = state.voiceOn === false ? "Turn voice on" : "Mute voice";
+    var voiceLabel = document.getElementById("nav-voice-label");
+    if (voiceBtn) voiceBtn.classList.toggle("is-muted", state.voiceOn === false);
+    if (voiceLabel) voiceLabel.textContent = state.voiceOn === false ? "Turn voice on" : "Mute voice";
     if (holdReroute) {
       banner.classList.add("is-rerouting");
       if (street) street.textContent = "Rerouting";
@@ -789,19 +791,15 @@
     }
     if (arrow) {
       var svg = arrow.querySelector("svg");
-      if (svg) svg.style.transform = "rotate(" + arrowAngle(card.modifier) + "deg)";
+      var deg = CrawlLogic.maneuverArrow ? CrawlLogic.maneuverArrow(card) : arrowAngle(card.modifier);
+      if (svg) svg.style.transform = "rotate(" + deg + "deg)";
     }
     var miles = CrawlLogic.formatMiles(card.distance);
-    var closeIn = !card.arriving && card.distance < 40;
-    if (street) {
-      street.textContent = card.arriving
-        ? "Arriving"
-        : (closeIn ? CrawlLogic.departPrompt(state.nav).replace(/\.$/, "") : card.street);
-    }
+    if (street) street.textContent = card.arriving ? "Arriving" : card.street;
     if (dist) {
       dist.textContent = card.arriving
         ? (state.nav && state.nav.standName ? state.nav.standName : "")
-        : (closeIn ? "" : miles);
+        : (card.distance >= 40 ? miles : "");
     }
     if (eta && state.nav) {
       var left = state.navProgress ? state.navProgress.distanceToEnd : state.nav.meters;
