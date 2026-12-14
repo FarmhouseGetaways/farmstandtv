@@ -83,7 +83,7 @@ test("geofence stamps a close, sharp fix and refuses a vague one", function () {
 
 test("distance and time read in plain units", function () {
   assert.equal(L.formatMiles(1609.344), "1.0 mi");
-  assert.equal(L.formatMiles(10), "right here");
+  assert.equal(L.formatMiles(10), "50 ft");
   assert.equal(L.formatEta(20), "under a minute");
   assert.equal(L.formatEta(120), "about 2 min");
   assert.ok(L.estimateSeconds(1609) > 60);

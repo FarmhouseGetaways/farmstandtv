@@ -336,7 +336,7 @@
     var miles = meters / 1609.344;
     if (miles < 0.1) {
       var feet = Math.round(meters * 3.28084 / 10) * 10;
-      if (feet < 50) return "right here";
+      if (feet < 50) feet = 50;
       return feet + " ft";
     }
     if (miles < 10) return (Math.round(miles * 10) / 10).toFixed(1) + " mi";
@@ -539,7 +539,9 @@
       start: start === "east" ? "east" : "west",
       custom: custom,
       nav: change.nav != null ? !!change.nav : !!base.nav,
-      voice: change.voice != null ? change.voice !== false : base.voice !== false
+      voice: change.voice != null ? change.voice !== false : base.voice !== false,
+      day: change.day != null ? change.day : (base.day || ""),
+      welcomed: change.welcomed != null ? !!change.welcomed : !!base.welcomed
     };
   }
 
@@ -674,10 +676,10 @@
 
   function rimSize(text) {
     var n = String(text || "").length;
-    if (n > 34) return 8.5;
-    if (n > 26) return 10;
-    if (n > 18) return 11.5;
-    return 13;
+    if (n > 28) return 7.2;
+    if (n > 22) return 8.2;
+    if (n > 18) return 10;
+    return 12.5;
   }
 
   function inkSeed(name) {
@@ -729,7 +731,8 @@
         '<path id="' + botPath + '" d="M 32,132 A 78,78 0 0 0 168,132" fill="none"/>' +
         '<text font-family="Karla, sans-serif" font-size="' + rimSize(top) +
           '" font-weight="700" fill="#8E2432" letter-spacing="' + (top === "STAMPED" ? "3.2" : "1.1") + '">' +
-          '<textPath href="#' + topPath + '" startOffset="50%" text-anchor="middle">' +
+          '<textPath href="#' + topPath + '" startOffset="50%" text-anchor="middle"' +
+          (top.length > 16 ? ' textLength="148" lengthAdjust="spacing"' : "") + '>' +
           escHtml(top) + "</textPath></text>" +
         '<text font-family="Karla, sans-serif" font-size="9.25" font-weight="700" fill="#8E2432" letter-spacing=".4">' +
           '<textPath href="#' + botPath + '" startOffset="50%" text-anchor="middle" textLength="168" lengthAdjust="spacing">' +
@@ -755,7 +758,7 @@
         '<circle cx="100" cy="' + logoCy + '" r="' + (logoBox / 2) +
         '" fill="none" stroke="#8E2432" stroke-width="1.15" opacity=".7"/>';
       if (!mini) {
-        core += '<text x="100" y="' + (logoCy + 6) + '" text-anchor="middle" font-family="Karla, sans-serif" font-size="14" font-weight="700" letter-spacing="2.8" fill="#8E2432" stroke="#F7F4EA" stroke-width="3" paint-order="stroke">STAMPED</text>';
+        core += '<text x="100" y="168" text-anchor="middle" font-family="Karla, sans-serif" font-size="11" font-weight="700" letter-spacing="1.6" fill="#8E2432">STAMPED</text>';
       }
     } else if (mini) {
       core = '<text x="100" y="108" text-anchor="middle" font-family="Georgia, serif" font-size="42" fill="#8E2432">' +
@@ -811,7 +814,7 @@
      the route, not a sign that tracking is still waiting to begin. */
   function tourProgressLine(info) {
     info = info || {};
-    if (info.done) return "You’ve visited every stand.";
+    if (info.done) return finishLine(info.stamped, info.skipped);
     if (info.active || info.visited) {
       var nextName = String(info.nextName || "").trim();
       return nextName ? "Next stop, " + nextName : "";
@@ -1219,6 +1222,37 @@
     return (Math.round(miles * 10) / 10).toFixed(1) + " miles";
   }
 
+  function finishLine(stamped, skipped) {
+    stamped = stamped || 0;
+    skipped = skipped || 0;
+    var stamps = stamped + " stamped";
+    if (!skipped) return "You’re all done! " + stamps + ".";
+    return "You’re all done! " + stamps + ", " + skipped + " skipped.";
+  }
+
+  function headingLine(standName, seconds) {
+    var name = String(standName || "").trim() || "the next stop";
+    var line = "Heading to " + name;
+    if (seconds != null && isFinite(seconds) && seconds >= 45) {
+      var min = Math.max(1, Math.round(seconds / 60));
+      line += ", about " + min + (min === 1 ? " minute" : " minutes");
+    }
+    return line + ".";
+  }
+
+  function pacificDay(now) {
+    try {
+      return new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Los_Angeles",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+      }).format(now == null ? new Date() : new Date(now));
+    } catch (e) {
+      return "";
+    }
+  }
+
   function welcomeLine(standName, meters) {
     var name = String(standName || "").trim() || "the first stop";
     var line = "Welcome to the Ramona Farm Stand Christmas Crawl! Your first stop is " + name;
@@ -1450,6 +1484,9 @@
     displayName: displayName,
     spokenDistance: spokenDistance,
     welcomeLine: welcomeLine,
+    headingLine: headingLine,
+    finishLine: finishLine,
+    pacificDay: pacificDay,
     arrivalLine: arrivalLine,
     stampSpeech: stampSpeech,
     createSpeaker: createSpeaker,
