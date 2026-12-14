@@ -216,6 +216,13 @@
     return CrawlLogic.finishLine(visitedCount(), skipCount());
   }
 
+  function welcomeBack(n) {
+    n = n || 0;
+    if (n === 1) return "Welcome back! 1 stamp so far.";
+    if (n > 1) return "Welcome back! " + n + " stamps so far.";
+    return "Welcome back!";
+  }
+
   function setStatus(msg) {
     if (el.status) el.status.textContent = msg || "";
   }
@@ -336,8 +343,9 @@
     setTimeout(function () {
       map.invalidateSize();
       if (lastFit && lastFit.length && state.follow) {
-        if (lastFit.length === 1) map.setView(lastFit[0], 15, { animate: false });
-        else map.fitBounds(lastFit, { padding: [42, 42], maxZoom: 15, animate: false });
+        if (lastFit.length === 1) map.setView(lastFit[0], 14, { animate: false });
+        else map.fitBounds(lastFit, { padding: [42, 42], maxZoom: 14, animate: false });
+        shiftForCover();
       }
     }, 150);
     window.addEventListener("resize", function () { map.invalidateSize(); });
@@ -424,6 +432,7 @@
   function showPinCard(s) {
     var card = document.getElementById("pin-card");
     var body = document.getElementById("pin-card-body");
+    if (!state.active) { hidePinCard(); return; }
     if (!card || !body || !s) return;
     if (s._marker && s._marker.closePopup) s._marker.closePopup();
     body.innerHTML = popupHtml(s);
@@ -444,7 +453,7 @@
     state.markers.clearLayers();
     var next = nextStop();
     var onPhone = phoneMap();
-    var beforeStart = !state.active;
+    var beforeStart = !state.active && !complete();
     state.stands.forEach(function (s, i) {
       s._marker = null;
       if (!CrawlLogic.located(s)) return;
@@ -452,9 +461,9 @@
       if (beforeStart && !isNext) return;
       var kind = isVis(s) ? "visited" : (isSkipped(s) ? "skip" : (isNext ? "next" : "rest"));
       var marker = L.marker([s.lat, s.lng], { icon: pinIcon(i + 1, kind, beforeStart && isNext), title: shown(s), zIndexOffset: isNext ? 400 : 0 });
-      if (onPhone) {
+      if (state.active && onPhone) {
         marker.on("click", function () { showPinCard(s); });
-      } else {
+      } else if (state.active) {
         marker.bindPopup(popupHtml(s), {
           autoPan: true,
           keepInView: true,
@@ -607,15 +616,38 @@
 
   /* Before Start, the map stays on stop 1. A GPS fix must not pan it away. */
   function focusFirstPin() {
-    if (state.navOn || state.active || !state.follow || !state.map) return;
+    if (!state.map || complete()) return;
+    if (state.navOn && state.user) return;
     var next = nextStop();
     if (!next || !CrawlLogic.located(next)) return;
-    var key = "pin1:" + (state.start || "west") + ":" + keyOf(next);
+    var key = "stop:" + keyOf(next);
     if (fittedKey === key) return;
     fittedKey = key;
     lastFit = [[next.lat, next.lng]];
     state.map.invalidateSize();
     state.map.setView([next.lat, next.lng], 14, { animate: false });
+    shiftForCover();
+  }
+
+  function shiftForCover() {
+    if (!state.map) return;
+    var cover = document.getElementById("loc-off");
+    if (!cover || cover.hidden) return;
+    var drop = Math.round(cover.getBoundingClientRect().height / 2);
+    if (drop > 10) state.map.panBy([0, -drop], { animate: false });
+  }
+
+  function showFinishMap() {
+    if (!state.map) return;
+    var stamped = state.stands.filter(isVis);
+    var list = stamped.length ? stamped : state.stands;
+    var pts = list.filter(CrawlLogic.located).map(function (s) { return [s.lat, s.lng]; });
+    if (!pts.length) return;
+    fittedKey = "finish";
+    lastFit = pts;
+    state.map.invalidateSize();
+    if (pts.length === 1) state.map.setView(pts[0], 13, { animate: false });
+    else state.map.fitBounds(pts, { padding: [32, 32], maxZoom: 13, animate: false });
   }
 
   function refreshRoute() {
@@ -809,8 +841,26 @@
       eta.textContent = "to " + stand + " · " + CrawlLogic.formatEta(seconds);
     }
     var keep = banner.querySelector(".nav-keep");
-    if (keep) keep.hidden = !!state.keepNoted;
-    state.keepNoted = true;
+    if (keep) {
+      if (state.keepNoted) keep.hidden = true;
+      else {
+        keep.hidden = false;
+        if (!state.keepTimer) {
+          state.keepTimer = setTimeout(function () {
+            state.keepTimer = null;
+            state.keepNoted = true;
+            var node = document.querySelector(".nav-keep");
+            if (node) node.hidden = true;
+          }, 8000);
+        }
+      }
+    }
+    var chip = document.getElementById("nav-stamps");
+    if (chip) {
+      var stamped = visitedCount();
+      chip.hidden = stamped < 1;
+      chip.textContent = stamped === 1 ? "\u2605 1 stamp" : "\u2605 " + stamped + " stamps";
+    }
   }
 
   function applyNavProgress() {
@@ -1074,10 +1124,13 @@
     box.classList.remove("is-off");
     if (text) {
       text.textContent = kind === "denied"
-        ? "Location is off. Turn on Location: Settings, then Safari, then Location, then Allow."
+        ? "Location is off. Turn it on in your phone's Settings, then tap Start again."
         : "Location paused. Tap to try again.";
     }
     if (actions) actions.hidden = kind !== "denied";
+    var sheetNav = document.getElementById("own-nav");
+    if (sheetNav && kind === "denied") sheetNav.classList.add("is-off");
+    if (kind === "denied") setTimeout(shiftForCover, 180);
   }
 
   function onPosErr(err) {
@@ -1227,6 +1280,8 @@
   function closeMore() {
     var panel = document.getElementById("more-panel");
     if (panel) panel.hidden = true;
+    var order = document.getElementById("order-panel");
+    if (order) order.hidden = true;
   }
 
   function endTour() {
@@ -1238,9 +1293,12 @@
     state.routedKey = "";
     cancelSpeech();
     stopWatch();
+    state.follow = true;
+    fittedKey = "";
+    state.lastSkipped = null;
     if (state.locating && !geo.denied()) armWatch();
     save();
-    setStatus("Tour paused.");
+    setStatus(welcomeBack(visitedCount()));
     render();
     refreshRoute();
   }
@@ -1259,8 +1317,22 @@
     setStatus(finishMessage());
     var recenterDone = document.getElementById("recenter");
     if (recenterDone) { recenterDone.hidden = true; recenterDone.classList.add("is-off"); }
+    closeMore();
     render();
     refreshRoute();
+    showFinishMap();
+    if (!state.confettiPlayed) {
+      state.confettiPlayed = true;
+      var burst = document.getElementById("finish-confetti");
+      if (burst && !reduced) {
+        burst.hidden = false;
+        burst.classList.add("is-on");
+        setTimeout(function () {
+          burst.classList.remove("is-on");
+          burst.hidden = true;
+        }, 1600);
+      }
+    }
   }
 
   function roadMeters() {
@@ -1344,6 +1416,8 @@
     }
     speak(CrawlLogic.stampSpeech(nxt ? shown(nxt) : "", nextSeconds));
     if (nxt) state.skipDepart = true;
+    state.lastSkipped = null;
+    closeMore();
     paintStamp(stand);
     openCelebrate();
     pressStamp();
@@ -1461,7 +1535,10 @@
     if (!window.confirm("Skip " + shown(next) + "?")) return;
     cancelSpeech();
     state.skipped[keyOf(next)] = true;
+    state.lastSkipped = { key: keyOf(next), name: shown(next) };
     state.nav = null;
+    state.navProgress = null;
+    state.legRoute = null;
     state.routedKey = "";
     normalize();
     save();
@@ -1472,7 +1549,7 @@
       return;
     }
     closeMore();
-    setStatus("Skipped " + shown(next) + ".");
+    setStatus("");
     render();
     var saved = state.routeCache && CrawlLogic.savedLegFromUser(state.routeCache, state.user, state.stands, nxt);
     state.skipDepart = true;
@@ -1532,16 +1609,43 @@
     state.stands = (state.routes[state.start] || state.original).slice();
     state.original = state.stands.slice();
     state.celebrating = false;
+    state.lastSkipped = null;
+    state.confettiPlayed = false;
+    state.keepNoted = false;
+    if (state.keepTimer) { clearTimeout(state.keepTimer); state.keepTimer = null; }
+    state.follow = true;
+    fittedKey = "";
     cancelSpeech();
+    closeMore();
     setStatus("");
     save();
     render();
     refreshRoute();
   }
 
+  function sharePassport() {
+    var url = "https://farmstand.tv/crawl2026";
+    var data = {
+      title: "Ramona Farm Stand Christmas Crawl",
+      text: "Merry Christmas from the Ramona Farm Stand Christmas Crawl.",
+      url: url
+    };
+    if (navigator.share) {
+      navigator.share(data).catch(function () {});
+      return;
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(function () {
+        var share = document.getElementById("btn-share");
+        if (share) share.textContent = "Link copied";
+      }).catch(function () {});
+    }
+  }
+
   function undoSkip(key) {
     if (!state.skipped[key]) return;
     delete state.skipped[key];
+    if (state.lastSkipped && state.lastSkipped.key === key) state.lastSkipped = null;
     setStatus("");
     save();
     render();
@@ -1633,7 +1737,7 @@
   function openHash() {
     var h = "";
     try { h = decodeURIComponent((location.hash || "").replace(/^#/, "")); } catch (e) { h = ""; }
-    if (!h) return;
+    if (!h || !state.active) return;
     var i, s = null;
     for (i = 0; i < state.stands.length; i++) {
       if (CrawlLogic.slugify(state.stands[i].name) === h) { s = state.stands[i]; break; }
@@ -1653,7 +1757,7 @@
     var nVis = visitedCount();
     var done = complete();
 
-    var doneLine = nVis === 0 ? "" : (nVis === 1 ? "1 stop done" : nVis + " stops done");
+    var doneLine = nVis === 0 ? "" : (nVis === 1 ? "1 stamp" : nVis + " stamps");
     if (el.progress) el.progress.textContent = doneLine;
     var dots = document.getElementById("stamp-dots");
     var cardLabel = document.getElementById("stamp-card-label");
@@ -1667,8 +1771,9 @@
           ? '<span class="stamp-mini" aria-hidden="true">' +
             CrawlLogic.stampMarkup(s, { id: "slot" + i, mini: true }) + "</span>"
           : "";
+        var num = isSkipped(s) ? "Skipped" : String(i + 1);
         marks += '<span class="stamp-mark ' + cls + '" role="img" aria-label="' + esc(label) + '">' +
-          '<span class="stamp-num" aria-hidden="true">' + (i + 1) + "</span>" + mini + "</span>";
+          '<span class="stamp-num" aria-hidden="true">' + esc(num) + "</span>" + mini + "</span>";
       });
       dots.innerHTML = marks;
     }
@@ -1678,15 +1783,15 @@
       if (!state.stands.length) {
         el.idle.textContent = "Refresh the page.";
         show(el.idle, true);
-      } else if (done) {
+      } else if (done || state.welcomed || nVis > 0) {
         show(el.idle, false);
       } else if (!state.active) {
-        var leadAt = nVis === 0 ? (state.stands[0] || next) : next;
+        var leadAt = state.stands[0] || next;
         var leadName = shown(leadAt);
-        el.idle.textContent = nVis === 0
-          ? (leadName ? "The tour starts at " + leadName + "." : "The tour starts at Mini Barn Market.")
-          : (leadName ? "Next up is " + leadName + "." : "");
-        show(el.idle, !!el.idle.textContent);
+        el.idle.textContent = leadName
+          ? "The tour starts at " + leadName + "."
+          : "The tour starts at Mini Barn Market.";
+        show(el.idle, true);
       } else {
         show(el.idle, false);
       }
@@ -1694,7 +1799,7 @@
 
     show(el.leg, !!next);
     if (next && el.name) {
-      el.kicker.textContent = (!state.active && nVis === 0) ? "First stop" : "Next stop";
+      el.kicker.textContent = (!state.active && !state.welcomed && nVis === 0) ? "First stop" : "Next stop";
       el.name.textContent = shown(next);
       el.addr.textContent = next.address || "";
       el.hours.textContent = next.hours || "";
@@ -1709,6 +1814,10 @@
     show(el.nav, !!(state.active && next && !state.navOn));
     show(el.skip, !!(state.active && next));
     show(el.note, false);
+    if (!state.active && next && next.sells && el.note) {
+      el.note.textContent = next.sells;
+      show(el.note, true);
+    }
 
     var locked = !tourAllowed && !done;
     show(el.start, (!state.active && !done) || locked);
@@ -1724,6 +1833,9 @@
        stays put, but it cannot start tracking. */
     document.body.classList.toggle("tour-can-start", (!state.active && !done) || locked);
     document.body.classList.toggle("tour-is-locked", locked);
+    document.body.classList.toggle("tour-done", !!done);
+    document.body.classList.toggle("is-fresh", !state.active && !done && !state.welcomed && nVis === 0 && skipCount() === 0);
+    if (!state.active && !done && (state.welcomed || nVis > 0)) setStatus(welcomeBack(nVis));
     show(el.end, state.active && !done);
     if (el.orderBtn) show(el.orderBtn, !done && unvisited().length > 1);
     var fresh = document.getElementById("btn-fresh");
@@ -1740,7 +1852,17 @@
     var moreBtn = document.getElementById("btn-more");
     if (moreBtn) show(moreBtn, !!state.active && !done);
     var ownBtn = document.getElementById("own-nav");
-    if (ownBtn) show(ownBtn, !!(next && CrawlLogic.located(next)));
+    if (ownBtn) show(ownBtn, !!(next && CrawlLogic.located(next) && !geo.denied()));
+    var share = document.getElementById("btn-share");
+    if (share) show(share, !!done);
+    var skipNote = document.getElementById("skip-note");
+    var skipText = document.getElementById("skip-note-text");
+    var skipStill = !!(state.lastSkipped && state.skipped[state.lastSkipped.key] && state.active && !done);
+    if (skipNote) {
+      skipNote.hidden = !skipStill;
+      skipNote.classList.toggle("is-off", !skipStill);
+    }
+    if (skipText && skipStill) skipText.textContent = "Skipped " + state.lastSkipped.name + ".";
 
     if (el.order) {
       el.order.innerHTML = state.stands.map(function (s, i) {
@@ -1806,6 +1928,7 @@
         progress
       );
     }
+    if (!state.active) hidePinCard();
     paintPaused(geo.denied() ? "denied" : geo.banner(Date.now(), state.active && !done));
 
     renderMarkers();
@@ -1984,6 +2107,12 @@
       followDriver();
     });
     if (el.skip) el.skip.addEventListener("click", skipStop);
+    var skipUndo = document.getElementById("skip-undo");
+    if (skipUndo) skipUndo.addEventListener("click", function () {
+      if (state.lastSkipped) undoSkip(state.lastSkipped.key);
+    });
+    var shareBtn = document.getElementById("btn-share");
+    if (shareBtn) shareBtn.addEventListener("click", sharePassport);
     var hereBtn = document.getElementById("here-btn");
     if (hereBtn) hereBtn.addEventListener("click", function () {
       var next = nextStop();

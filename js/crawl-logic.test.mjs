@@ -342,6 +342,9 @@ test("sitting still does not expire the tour, and the status leaves the start li
   assert.equal(L.tourProgressLine({
     active: true, visited: 0, nextName: "Mini Barn Market", startName: "Mini Barn Market"
   }), "Next stop, Mini Barn Market");
+  assert.equal(L.finishLine(14, 0), "Merry Christmas! You collected every stamp.");
+  assert.equal(L.finishLine(3, 2), "Merry Christmas! You collected 3 stamps.");
+  assert.equal(L.finishLine(1, 1), "Merry Christmas! You collected 1 stamp.");
 });
 
 function FakeGeo() {
@@ -680,7 +683,8 @@ test("a directory logo is used in the stamp, and a stand without one falls back 
   var miniName = L.stampMarkup(plain, { id: "t5", mini: true });
   assert.match(miniLogo, /<image /);
   assert.equal(miniName.indexOf("<image"), -1);
-  assert.match(miniName, />WH</);
+  assert.match(miniName, />Wild Hearts</);
+  assert.match(miniName, />Bakery</);
   assert.equal(L.stampInitials("The Coop Farm Stand"), "CF");
   assert.equal(L.stampInitials("Olive & Oak Bakery"), "OO");
 

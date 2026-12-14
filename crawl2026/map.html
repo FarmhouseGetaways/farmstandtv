@@ -35,7 +35,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#7E1E2E">
 <link rel="stylesheet" href="/css/site.css?v=20261214b">
-<link rel="stylesheet" href="/css/crawl.css?v=20261214f">
+<link rel="stylesheet" href="/css/crawl.css?v=20261214g">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 </head>
 <body class="crawl crawl-tour tour-can-start">
@@ -71,7 +71,10 @@
           <p id="nav-turn-dist" class="nav-turn-dist"></p>
         </div>
       </div>
-      <p id="nav-eta" class="nav-eta"></p>
+      <div class="nav-meta">
+        <p id="nav-eta" class="nav-eta"></p>
+        <span id="nav-stamps" class="nav-stamps" hidden></span>
+      </div>
       <p class="nav-keep">Keep this page open on the screen for spoken directions.</p>
       <p id="nav-miss" class="nav-miss is-off" hidden><a id="nav-miss-link" target="_blank" rel="noopener" href="#">Directions unavailable right now. Tap to open in Maps.</a></p>
       <div class="nav-actions">
@@ -132,6 +135,10 @@
 
     <button id="btn-start" class="btn btn-go tour-directions" type="button">Start the tour</button>
 
+    <p id="skip-note" class="skip-note is-off" hidden>
+      <span id="skip-note-text"></span>
+      <button type="button" id="skip-undo">Undo</button>
+    </p>
     <div class="tour-secondary">
       <button id="leg-skip" class="is-off" type="button">Skip this stop</button>
       <button id="btn-more" type="button">More</button>
@@ -151,14 +158,16 @@
     </div>
 
     <p class="tour-fine">More stands are joining every week. <a href="/crawl2026">About the crawl</a></p>
+    <button id="btn-share" class="btn-share is-off" type="button">Share your passport</button>
     <button id="btn-back" class="btn btn-go is-off" type="button">Go back to skipped stops</button>
     <button id="btn-fresh" class="btn btn-line is-off" type="button">Start a new tour</button>
+    <p id="collect-line" class="collect-line"><span class="collect-ico" aria-hidden="true"></span>Collect a stamp at every stop.</p>
     <noscript><p><a href="/crawl2026">Back to the crawl.</a></p></noscript>
   </aside>
 </main>
 
 <div id="loc-off" class="loc-off is-off" hidden>
-  <p id="loc-paused" class="loc-off-text">Location is off. Turn on Location: Settings, then Safari, then Location, then Allow.</p>
+  <p id="loc-paused" class="loc-off-text">Location is off. Turn it on in your phone's Settings, then tap Start again.</p>
   <div class="loc-off-actions">
     <button type="button" id="here-btn">I've arrived</button>
     <button type="button" id="loc-own-nav" class="own-nav">Use your own navigation</button>
@@ -179,11 +188,14 @@
   <div class="confetti" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
   <div class="stamp" aria-hidden="true"><span>Stamped</span></div>
   <p class="sr-only">Stamped.</p>
-  <p class="kicker">You’re here</p>
-  <h2 id="cel-name"></h2>
+  <p class="kicker">Stamped</p>
+  <h2 id="cel-name" class="sr-only"></h2>
+  <div class="sparkles" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
   <p id="cel-detail"></p>
   <button id="cel-next" class="btn btn-go" type="button">On to the next stop</button>
 </dialog>
+
+<div id="finish-confetti" class="finish-confetti" hidden aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script src="/js/crawl-logic.js"></script>
