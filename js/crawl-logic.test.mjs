@@ -578,6 +578,14 @@ test("planned crawl legs are already saved, and a reroute waits its turn", funct
   assert.deepEqual(plan.map(function (p) { return p.wait; }), [0, 1000, 2000]);
   var progress = L.routeProgress({ lat: leg.coords[0][0], lng: leg.coords[0][1] }, leg, null);
   assert.ok(progress.distanceToEnd > 500);
+
+  var barn = { name: "Mini Barn Market", crawlName: "Mini Barn Market", lat: 33.02175, lng: -116.93167 };
+  var amor = { name: "Amor Mi Vida Farm", crawlName: "Amor Mi Vida Farm", lat: 33.0367, lng: -116.8238 };
+  var atBarn = L.savedLegFromUser(cache, { lat: 33.0219, lng: -116.9316 }, [barn, amor], amor);
+  assert.equal(atBarn && atBarn.cached, true);
+  assert.equal(L.savedLegFromUser(cache, { lat: 33.05, lng: -116.88 }, [barn, amor], amor), null);
+  assert.equal(L.savedLegFromUser(cache, null, [barn, amor], amor), null);
+  assert.equal(L.savedLegFromUser(cache, { lat: amor.lat, lng: amor.lng }, [barn, amor], amor), null);
 });
 
 test("a directory logo is used in the stamp, and a stand without one falls back to the name", function () {
