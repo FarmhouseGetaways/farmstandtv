@@ -34,8 +34,8 @@
 <meta name="apple-mobile-web-app-title" content="Xmas Crawl">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#7E1E2E">
-<link rel="stylesheet" href="/css/site.css?v=20261127b">
-<link rel="stylesheet" href="/css/crawl.css?v=20261214a">
+<link rel="stylesheet" href="/css/site.css?v=20261214b">
+<link rel="stylesheet" href="/css/crawl.css?v=20261214c">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 </head>
 <body class="crawl crawl-tour tour-can-start">
@@ -80,11 +80,15 @@
       </div>
     </div>
     <div id="crawlmap" role="region" aria-label="Christmas Crawl map"></div>
+    <button type="button" id="recenter" class="recenter is-off" hidden>Recenter</button>
     <div id="tour-styles" class="tour-styles"></div>
   </div>
 
   <aside id="tour-sheet" class="tour-sheet">
+    <h1 class="crawl-title">Ramona Farm Stand Christmas Crawl</h1>
+    <p id="start-ask" class="start-ask">Where do you want to begin?</p>
     <div id="start-toggle" class="start-toggle" hidden></div>
+    <p id="start-help" class="start-help">A voice and map will guide you to each stand.</p>
     <div class="stamp-card" id="stamp-card">
       <p id="stamp-card-label">Collect a stamp at every stop.</p>
       <p id="tour-progress" class="tour-progress" aria-live="polite">Loading the stands&hellip;</p>
@@ -109,7 +113,9 @@
       <p id="leg-note" class="tour-note is-off"></p>
       <div class="tour-actions">
         <button type="button" id="leg-nav" class="btn btn-go tour-directions">Restart the tour</button>
-        <p id="here-fallback" class="here-fallback is-off">Turn on location so stops stamp themselves. <button type="button" id="here-btn">I'm here</button></p>
+        <p id="here-fallback" class="here-fallback is-off"><button type="button" id="here-btn">I'm here</button></p>
+        <a id="leg-maps" class="leg-maps is-off" target="_blank" rel="noopener">Open in Apple Maps</a>
+        <p id="loc-help" class="loc-help is-off">Turn on Location: Settings, then Safari, then Location, then Allow.</p>
       </div>
     </div>
 
@@ -119,8 +125,14 @@
 
     <div class="tour-secondary">
       <button id="leg-skip" class="is-off" type="button">Skip this stop</button>
-      <button id="nav-resume" class="is-off" type="button">Guide me</button>
+      <button id="btn-more" type="button">More</button>
+    </div>
+    <div id="more-panel" class="more-panel" hidden>
       <button id="btn-order" type="button">Change the order</button>
+      <button id="btn-end" class="tour-end is-off" type="button">Pause the tour</button>
+      <p class="order-starts">Change where you begin? This replaces your order.</p>
+      <button type="button" data-reset="west">West side</button>
+      <button type="button" data-reset="east">East side</button>
     </div>
 
     <div id="order-panel" hidden>
@@ -130,7 +142,7 @@
     </div>
 
     <p class="tour-fine">More stands are joining every week. <a href="/crawl2026">About the crawl</a></p>
-    <button id="btn-end" class="tour-end is-off" type="button">End the tour</button>
+    <button id="btn-fresh" class="btn btn-go is-off" type="button">Start a new tour</button>
     <noscript><p><a href="/crawl2026">Back to the crawl.</a></p></noscript>
   </aside>
 </main>
