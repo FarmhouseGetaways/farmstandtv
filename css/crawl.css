@@ -1860,7 +1860,7 @@ body.crawl .install-tip { padding-top: calc(.65rem + env(safe-area-inset-top)); 
   }
   body.crawl-tour .stamp-dots {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(3.35rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(4.15rem, 1fr));
     gap: .45rem .4rem;
     margin-top: .75rem;
   }
@@ -1897,9 +1897,11 @@ body.crawl .install-tip { padding-top: calc(.65rem + env(safe-area-inset-top)); 
   }
   body.crawl-tour .stamp-mark.is-skip .stamp-num {
     color: #5C4310;
-    font-size: .62rem;
+    font-size: .55rem;
     letter-spacing: 0;
     font-weight: 700;
+    white-space: nowrap;
+    line-height: 1;
   }
 }
 
@@ -2465,16 +2467,11 @@ body:has(#pin-card:not([hidden])) .tour-styles { visibility: hidden; }
   body.crawl-tour.tour-done .tour-fine,
   body.crawl-tour.tour-done .tour-title { display: none !important; }
 }
-.nav-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: .4rem;
-  margin-top: .2rem;
-}
-.nav-meta .nav-eta { margin: 0; flex: 1; min-width: 0; }
 .nav-stamps {
-  flex: none;
+  position: absolute;
+  top: .4rem;
+  right: .5rem;
+  z-index: 2;
   border-radius: 999px;
   background: #F6E2A4;
   color: #7E1E2E;
@@ -2482,6 +2479,15 @@ body:has(#pin-card:not([hidden])) .tour-styles { visibility: hidden; }
   font-weight: 700;
   line-height: 1.2;
   padding: .18rem .5rem;
+  white-space: nowrap;
+}
+.nav-banner.has-stamps .nav-copy { padding-right: 5.4rem; }
+.nav-eta { margin: .35rem 0 0; }
+.nav-time {
+  margin: 0;
+  font-weight: 700;
+  font-size: .98rem;
+  color: #7E1E2E;
   white-space: nowrap;
 }
 .nav-stamps[hidden] { display: none !important; }

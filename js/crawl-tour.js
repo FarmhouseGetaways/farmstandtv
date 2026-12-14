@@ -788,7 +788,8 @@
       banner.classList.add("is-off");
       return;
     }
-    if (!state.navOn || !state.active) {
+    var popup = document.getElementById("celebrate");
+    if (!state.navOn || !state.active || (popup && popup.open)) {
       banner.hidden = true;
       banner.classList.add("is-off");
       return;
@@ -808,6 +809,7 @@
     var street = document.getElementById("nav-street");
     var dist = document.getElementById("nav-turn-dist");
     var eta = document.getElementById("nav-eta");
+    var time = document.getElementById("nav-time");
     var arrow = document.getElementById("nav-arrow");
     var voiceBtn = document.getElementById("nav-voice");
     var voiceLabel = document.getElementById("nav-voice-label");
@@ -819,6 +821,7 @@
       if (dist) dist.textContent = "Finding a new way.";
       if (arrow) arrow.style.transform = "";
       if (eta) eta.textContent = "";
+      if (time) time.textContent = "";
       return;
     }
     banner.classList.remove("is-rerouting");
@@ -827,6 +830,7 @@
       if (street) street.textContent = "Finding the way";
       if (dist) dist.textContent = "";
       if (eta) eta.textContent = "";
+      if (time) time.textContent = "";
       return;
     }
     if (arrow) {
@@ -841,12 +845,16 @@
         ? (state.nav && state.nav.standName ? state.nav.standName : "")
         : (card.distance >= 40 ? miles : "");
     }
-    if (eta && state.nav) {
+    if (state.nav) {
       var left = state.navProgress ? state.navProgress.distanceToEnd : state.nav.meters;
       var ratio = state.nav.meters > 1 ? left / state.nav.meters : 1;
       var seconds = state.nav.seconds * ratio;
       var stand = state.nav.standName || "the stop";
-      eta.textContent = "to " + stand + " · " + CrawlLogic.formatEta(seconds);
+      if (eta) eta.textContent = "to " + stand;
+      if (time) time.textContent = CrawlLogic.formatEta(seconds);
+    } else {
+      if (eta) eta.textContent = "";
+      if (time) time.textContent = "";
     }
     var keep = banner.querySelector(".nav-keep");
     if (keep) {
@@ -868,6 +876,7 @@
       var stamped = visitedCount();
       chip.hidden = stamped < 1;
       chip.textContent = stamped === 1 ? "\u2605 1 stamp" : "\u2605 " + stamped + " stamps";
+      banner.classList.toggle("has-stamps", stamped > 0);
     }
   }
 
@@ -1132,13 +1141,12 @@
     box.classList.remove("is-off");
     if (text) {
       text.textContent = kind === "denied"
-        ? "Location is off. Turn it on in your phone's Settings, then tap Start again."
+        ? "Location is off. Turn it on in your phone's Settings to get directions."
         : "Location paused. Tap to try again.";
     }
     if (actions) actions.hidden = kind !== "denied";
     var sheetNav = document.getElementById("own-nav");
     if (sheetNav && kind === "denied") sheetNav.classList.add("is-off");
-    if (kind === "denied") setTimeout(shiftForCover, 180);
   }
 
   function onPosErr(err) {
@@ -1434,6 +1442,10 @@
     }
     render();
     refreshRoute();
+    if (!state.user) {
+      fittedKey = "";
+      focusFirstPin();
+    }
   }
 
   function stampNode() {
@@ -1563,6 +1575,10 @@
     state.skipDepart = true;
     speak(CrawlLogic.headingLine(shown(nxt), saved ? saved.seconds : null), { force: true, gesture: true });
     refreshRoute();
+    if (!state.user) {
+      fittedKey = "";
+      focusFirstPin();
+    }
     if (state.navOn) loadLeg("start");
   }
 
@@ -1855,7 +1871,7 @@
     }
     if (fresh) {
       show(fresh, done);
-      fresh.classList.toggle("is-quiet", done && skippedLeft > 0);
+      fresh.classList.toggle("is-quiet", !!done);
     }
     var moreBtn = document.getElementById("btn-more");
     if (moreBtn) show(moreBtn, !!state.active && !done);
