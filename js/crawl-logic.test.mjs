@@ -176,32 +176,38 @@ function names(list) {
   return list.map(function (s) { return s.name; });
 }
 
-test("west keeps list order and east flips it until an order is set", function () {
+test("west keeps the published list and east starts at Amor Mi Vida Farm", function () {
   var config = JSON.parse(readFileSync(join(root, "data/crawl2026.json"), "utf8"));
-  var stands = JSON.parse(readFileSync(join(root, "data/stands.json"), "utf8")).stands;
+  var published = config.participants.map(function (p) { return p.name; });
+  var ghosts = published.map(function (name) { return { name: name }; });
   assert.equal(config.routes.west.label, "West start");
   assert.equal(config.routes.east.label, "East start");
   assert.equal(config.routes.west.order, undefined);
-  assert.equal(config.routes.east.order, undefined);
   assert.equal(config.routes.west.startId, undefined);
   assert.equal(config.routes.east.startId, undefined);
-  var found = L.matchParticipants(stands, config.participants);
-  var input = found.matched.slice();
-  var west = L.routeForStart(input, config, "west");
-  var east = L.routeForStart(input, config, "east");
+  assert.equal(config.firstStop, "mini-barn-market");
+  var west = L.routeForStart(ghosts, config, "west");
+  var east = L.routeForStart(ghosts, config, "east");
+  assert.deepEqual(names(west), published);
   assert.equal(west[0].name, "Mini Barn Market");
-  assert.equal(east[0].crawlName || east[0].name, "Homestead Headquarters");
-  assert.deepEqual(names(east), names(west).slice().reverse());
-  assert.deepEqual(names(input), names(found.matched));
+  assert.equal(L.isFirstStop(west[0], config.firstStop), true);
+  assert.equal(east[0].name, "Amor Mi Vida Farm");
+  assert.equal(east.length, published.length);
+  assert.deepEqual(names(east), config.routes.east.order);
+  published.forEach(function (name) {
+    assert.equal(names(east).filter(function (n) { return n === name; }).length, 1);
+  });
+  assert.match(L.welcomeLine(L.displayName(east[0]), null), /Your first stop is Amor Mi Vida Farm/);
   assert.equal(L.routeSpec(config, "nope").id, "west");
-  assert.equal(L.startCaption(false, west[0].crawlName || west[0].name), "Starting at Mini Barn Market");
+  assert.equal(L.startCaption(false, west[0].name), "Starting at Mini Barn Market");
+  assert.equal(L.startCaption(false, east[0].name), "Starting at Amor Mi Vida Farm");
   assert.equal(L.startCaption(true, "Mini Barn Market"), "Your order");
-  var html = L.startToggleHtml(config.routes && [
+  var html = L.startToggleHtml([
     { id: "west", label: config.routes.west.label },
     { id: "east", label: config.routes.east.label }
-  ], "west", "Starting at Mini Barn Market");
-  assert.match(html, /data-start="west"[^>]*aria-pressed="true"/);
-  assert.match(html, /data-start="east"[^>]*aria-pressed="false"/);
+  ], "east", "Starting at Amor Mi Vida Farm");
+  assert.match(html, /data-start="east"[^>]*aria-pressed="true"/);
+  assert.match(html, /Starting at Amor Mi Vida Farm/);
   assert.equal(html.indexOf("self-guided"), -1);
   assert.equal(/\d+ stands/.test(html), false);
 });
@@ -550,14 +556,15 @@ test("turn prompts, off-route rerouting, and arrival follow the leg", function (
 test("planned crawl legs are already saved, and a reroute waits its turn", function () {
   var config = JSON.parse(readFileSync(join(root, "data/crawl2026.json"), "utf8"));
   var cache = JSON.parse(readFileSync(join(root, "data/crawl-routes.json"), "utf8"));
-  var slugs = config.participants.map(function (p) { return L.slugify(p.name); });
+  var westSlugs = config.participants.map(function (p) { return L.slugify(p.name); });
+  var eastSlugs = config.routes.east.order.map(function (name) { return L.slugify(name); });
   function has(a, b) {
     assert.ok(cache.routes[a + "|" + b], a + "|" + b);
   }
   var i;
-  for (i = 0; i < slugs.length - 1; i++) has(slugs[i], slugs[i + 1]);
-  for (i = slugs.length - 1; i > 0; i--) has(slugs[i], slugs[i - 1]);
-  for (i = 1; i < slugs.length; i++) has(slugs[0], slugs[i]);
+  for (i = 0; i < westSlugs.length - 1; i++) has(westSlugs[i], westSlugs[i + 1]);
+  for (i = 0; i < eastSlugs.length - 1; i++) has(eastSlugs[i], eastSlugs[i + 1]);
+  for (i = 1; i < westSlugs.length; i++) has(westSlugs[0], westSlugs[i]);
   assert.equal(JSON.stringify(cache).toLowerCase().indexOf("handlebar"), -1);
   var leg = L.cachedLeg(cache,
     { crawlName: "Mini Barn Market" },
