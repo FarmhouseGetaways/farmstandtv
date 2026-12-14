@@ -1951,10 +1951,10 @@ body.crawl-tour.tour-is-locked #btn-start {
   color: #171A15;
   border-top: 3px solid #E4C56A;
   box-shadow: 0 -14px 36px rgba(12, 20, 16, .32);
-  padding: .85rem 2.8rem .95rem 1.05rem;
+  padding: .85rem 1.05rem .95rem;
   padding-bottom: calc(.95rem + env(safe-area-inset-bottom));
   padding-left: max(1.05rem, env(safe-area-inset-left));
-  padding-right: max(2.8rem, env(safe-area-inset-right));
+  padding-right: max(1.05rem, env(safe-area-inset-right));
 }
 body.crawl-tour.tour-can-start .pin-card {
   bottom: calc(3.6rem + env(safe-area-inset-bottom));
@@ -1980,14 +1980,33 @@ body.crawl-tour.tour-can-start .pin-card {
 }
 .pin-card .pop h3 {
   font-size: 1.7rem;
-  margin: 0 .2rem .25rem 0;
+  margin: 0 0 .25rem;
+  padding-right: 2.4rem;
 }
 .pin-card .pop-addr,
 .pin-card .pop-hours { font-size: .95rem; }
-.pin-card .pop-links { margin-top: .7rem !important; }
+.pin-card .pop-links,
+.leaflet-popup .pop-links {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: .45rem;
+  margin-top: .7rem !important;
+}
+.pin-card .pop-links .own-nav,
+.pin-card .pop-links .pop-gonext,
+.leaflet-popup .pop-links .own-nav,
+.leaflet-popup .pop-links .pop-gonext,
+.leaflet-popup .pop-links .pop-restart {
+  width: 100%;
+  margin: 0;
+}
 .pin-card .pop-restart,
 .leaflet-popup .pop-restart {
-  display: inline-block;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
   min-height: 44px;
   margin: 0;
   padding: .35rem 0;
@@ -2171,7 +2190,13 @@ body.crawl-tour.tour-can-start .start-opt {
   min-height: 52px;
   white-space: normal;
 }
-.tour-secondary { display: flex; gap: .5rem; flex-wrap: wrap; }
+.tour-secondary {
+  display: flex;
+  width: 100%;
+  gap: .5rem;
+  flex-wrap: wrap;
+  justify-content: stretch;
+}
 .tour-secondary button,
 .more-panel button,
 .undo-skip,
@@ -2182,8 +2207,15 @@ body.crawl-tour.tour-can-start .start-opt {
   min-height: 44px;
   box-sizing: border-box;
 }
+.tour-secondary button {
+  flex: 1 1 0;
+}
 .tour-secondary button,
 .more-panel button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
   text-decoration: none;
   border: 2px solid #7E1E2E;
   border-radius: 999px;
@@ -2192,6 +2224,7 @@ body.crawl-tour.tour-can-start .start-opt {
   padding: .45rem .9rem;
   font-weight: 700;
 }
+.more-panel button { width: 100%; }
 .more-panel {
   display: flex;
   flex-direction: column;
@@ -2292,7 +2325,22 @@ body:has(#pin-card:not([hidden])) .tour-styles { visibility: hidden; }
   line-height: 1.35;
   text-align: left;
 }
-.loc-off-actions { display: flex; flex-direction: column; gap: .4rem; margin-top: .55rem; }
+.loc-off-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: .4rem;
+  margin-top: .55rem;
+}
+.loc-off-actions #here-btn,
+.loc-off-actions .own-nav {
+  width: 100%;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
 .loc-off-actions #here-btn {
   min-height: 44px;
   border: 0;
@@ -2302,14 +2350,19 @@ body:has(#pin-card:not([hidden])) .tour-styles { visibility: hidden; }
   font: inherit;
   font-weight: 700;
 }
+.tour-actions { align-items: stretch; width: 100%; }
+.tour-actions .own-nav { width: 100%; margin-left: 0; margin-right: 0; }
 .own-nav, .pop-gonext, .undo-skip {
   display: flex;
   align-items: center;
   justify-content: center;
+  text-align: center;
   width: 100%;
   min-height: 44px;
   box-sizing: border-box;
   margin-top: .45rem;
+  margin-left: 0;
+  margin-right: 0;
   border: 2px solid #7E1E2E;
   border-radius: 999px;
   background: #fff;
@@ -2319,6 +2372,8 @@ body:has(#pin-card:not([hidden])) .tour-styles { visibility: hidden; }
   text-decoration: none;
   cursor: pointer;
 }
+.tour-order li:has(.undo-skip) { flex-wrap: wrap; }
+.undo-skip { flex: 1 0 100%; }
 .own-nav.is-off { display: none !important; }
 .maps-pick {
   border: 0;
