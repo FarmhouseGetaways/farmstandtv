@@ -762,13 +762,22 @@
       }
     } else if (mini) {
       var miniLines = nameLines(name);
-      var miniSize = Math.max(11, Math.min(15, nameSize(miniLines) - 6));
-      var miniGap = miniSize + 1;
-      var miniY = 106 - ((miniLines.length - 1) * miniGap) / 2;
+      var miniLong = 1;
+      miniLines.forEach(function (line) { if (line.length > miniLong) miniLong = line.length; });
+      var miniSize = Math.round(128 / (miniLong * 0.52));
+      if (miniLines.length > 2) miniSize = Math.min(miniSize, 26);
+      else if (miniLines.length > 1) miniSize = Math.min(miniSize, 30);
+      if (miniSize > 36) miniSize = 36;
+      if (miniSize < 22) miniSize = 22;
+      var miniGap = miniSize + 2;
+      var miniY = 108 - ((miniLines.length - 1) * miniGap) / 2;
       core = miniLines.map(function (line, n) {
+        var wide = line.length * miniSize * 0.55 > 124;
         return '<text x="100" y="' + (miniY + n * miniGap).toFixed(1) +
-          '" text-anchor="middle" font-family="Instrument Serif, Georgia, serif" font-size="' + miniSize +
-          '" fill="#8E2432">' + escHtml(line) + "</text>";
+          '" text-anchor="middle" font-family="Karla, sans-serif" font-size="' + miniSize +
+          '" font-weight="700" fill="#1A1408"' +
+          (wide ? ' textLength="124" lengthAdjust="spacingAndGlyphs"' : "") +
+          ">" + escHtml(line) + "</text>";
       }).join("");
     } else {
       var lines = nameLines(name);
