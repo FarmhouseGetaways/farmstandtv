@@ -103,24 +103,30 @@ test("the crawl lineup matches stands we already have an address for", function 
   assert.match(config.time, /9 AM/);
   assert.match(config.prizes, /#RamonaFarmStandCrawl/);
   assert.equal(config.participants.length, 14);
+  assert.equal(config.participantCount, 21);
+  assert.equal(config.participants.some(function (p) { return p.lat != null || p.lng != null; }), false);
+  assert.equal(config.participants.filter(function (p) { return p.name === "Homestead Headquarters"; }).length, 1);
+  assert.equal(config.participants[0].name, "Mini Barn Market");
+  assert.equal(config.participants[config.participants.length - 1].name, "Homestead Headquarters");
   assert.equal(config.firstStop, "mini-barn-market");
   assert.equal(config.showStands, false);
-  assert.equal(config.revealAt, "2026-12-18T07:00:00-08:00");
+  assert.equal(Object.prototype.hasOwnProperty.call(config, "revealAt"), false);
   assert.equal(config.tourOpensAt, "2026-12-19T09:00:00-08:00");
-  var beforeReveal = Date.parse("2026-12-18T06:59:00-08:00");
-  var atReveal = Date.parse("2026-12-18T07:00:00-08:00");
+  var fridayMorning = Date.parse("2026-12-18T07:00:00-08:00");
+  var saturdayMorning = Date.parse("2026-12-19T07:00:00-08:00");
   var beforeTour = Date.parse("2026-12-19T08:59:00-08:00");
   var atTour = Date.parse("2026-12-19T09:00:00-08:00");
-  assert.equal(L.standsRevealed(config, beforeReveal), false);
-  assert.equal(L.standsRevealed(config, atReveal), true);
+  assert.equal(L.standsRevealed(config, fridayMorning), false);
+  assert.equal(L.standsRevealed(config, saturdayMorning), false);
+  assert.equal(L.standsRevealed({ showStands: false, revealAt: "2026-12-18T07:00:00-08:00" }, fridayMorning), false);
+  assert.equal(L.standsRevealed({ showStands: true }, fridayMorning), true);
   assert.equal(L.tourUnlocked(config, beforeTour), false);
   assert.equal(L.tourUnlocked(config, atTour), true);
-  assert.equal(L.standsRevealed({ showStands: true, revealAt: config.revealAt }, beforeReveal), true);
   assert.equal(L.gateOpen("nope", atTour), false);
-  assert.equal(L.standCountLine(config.participants.length),
-    "The full list of stands will be revealed Friday, December 18.");
+  assert.equal(L.standCountLine(config.participantCount),
+    "There are currently " + config.participantCount + " stands participating, with more joining every week. The full list of stands will be revealed the morning of Saturday, December 19.");
   assert.equal(L.standCountLine(1),
-    "The full list of stands will be revealed Friday, December 18.");
+    "There is currently 1 stand participating. The full list of stands will be revealed the morning of Saturday, December 19.");
   var extra = [
     { name: "The Coop", lat: 33.0106976, lng: -116.87, instagram: "https://www.instagram.com/Instathe_coop_farm_stand/" },
     { name: "Magnolia Ln Market", lat: 33.0516902, lng: -116.86 },
@@ -161,6 +167,61 @@ test("the crawl lineup matches stands we already have an address for", function 
   assert.equal(barn.hours, "");
   var kept = found.matched.filter(function (s) { return s.name !== "Mini Barn Market" && s.hours; });
   assert.ok(kept.length > 0);
+});
+
+test("a stop with its own pin is not glued to a stand that shares its Instagram", function () {
+  var stands = [
+    { name: "Mini Barn Market", instagram: "https://www.instagram.com/minibarnmarket/", lat: 33.02, lng: -116.93, hours: "24-7" }
+  ];
+  var found = L.matchParticipants(stands, [
+    { name: "Mini Barn Market", instagram: "minibarnmarket" },
+    {
+      name: "Second Stop",
+      instagram: "minibarnmarket",
+      address: "1 Park Rd, Ramona, CA 92065",
+      lat: 33.04,
+      lng: -116.95,
+      hours: "9 AM to 5 PM",
+      sells: "Pop-up stand"
+    }
+  ]);
+  assert.equal(found.missing.length, 0);
+  assert.deepEqual(found.matched.map(function (s) { return s.name; }), ["Mini Barn Market", "Second Stop"]);
+  assert.equal(found.matched[0].crawlOnly, undefined);
+  assert.equal(found.matched[0].hours, "24-7");
+  assert.equal(found.matched[1].crawlOnly, true);
+  assert.equal(L.located(found.matched[1]), true);
+  assert.equal(found.matched[1].address, "1 Park Rd, Ramona, CA 92065");
+  var flipped = L.matchParticipants(stands, [
+    { name: "Second Stop", instagram: "minibarnmarket", lat: 33.04, lng: -116.95 },
+    { name: "Mini Barn Market", instagram: "minibarnmarket" }
+  ]);
+  assert.deepEqual(flipped.matched.map(function (s) { return s.name; }), ["Second Stop", "Mini Barn Market"]);
+  assert.equal(flipped.matched[0].crawlOnly, true);
+  var route = L.routeFromFirst(found.matched, "mini-barn-market");
+  assert.equal(route[0].name, "Mini Barn Market");
+  assert.equal(route.length, 2);
+});
+
+test("an entry with no directory match and no coordinates stays off the map", function () {
+  var found = L.matchParticipants([], [{ name: "Nowhere Stand", instagram: "nowhere_stand" }]);
+  assert.equal(found.matched.length, 0);
+  assert.equal(found.missing[0].name, "Nowhere Stand");
+  var blank = L.matchParticipants([], [{ name: "No Pin", lat: "", lng: "" }]);
+  assert.equal(blank.matched.length, 0);
+});
+
+test("a blank directory field can be filled from the crawl entry without overwriting", function () {
+  var filled = L.matchParticipants(
+    [{ name: "Quiet Farm", lat: 33.03, lng: -116.81 }],
+    [{ name: "Quiet Farm", hours: "9 AM to 5 PM" }]
+  );
+  assert.equal(filled.matched[0].hours, "9 AM to 5 PM");
+  var kept = L.matchParticipants(
+    [{ name: "Quiet Farm", lat: 33.03, lng: -116.81, hours: "Dawn" }],
+    [{ name: "Quiet Farm", hours: "9 AM to 5 PM" }]
+  );
+  assert.equal(kept.matched[0].hours, "Dawn");
 });
 
 test("suggested drive keeps the configured stop first and leaves from there", function () {
@@ -689,6 +750,23 @@ test("a directory logo is used in the stamp, and a stand without one falls back 
   assert.equal(L.stampInitials("The Coop Farm Stand"), "CF");
   assert.equal(L.stampInitials("Olive & Oak Bakery"), "OO");
 
+  var pinned = L.matchParticipants([], [{
+    name: "Second Stop",
+    lat: 33.04,
+    lng: -116.95,
+    logo: "/images/stands/second.webp",
+    stampName: "Second Stop"
+  }]);
+  assert.equal(pinned.matched[0].crawlOnly, true);
+  assert.equal(pinned.matched[0].logo, "/images/stands/second.webp");
+  assert.equal(pinned.matched[0].stampName, "Second Stop");
+  assert.match(L.stampMarkup(pinned.matched[0], { id: "pin" }), /second\.webp/);
+  var bare = L.matchParticipants([], [{ name: "Second Stop", lat: 33.04, lng: -116.95 }]);
+  assert.equal(bare.matched[0].logo, undefined);
+  assert.equal(bare.matched[0].stampName, undefined);
+  var bareInk = L.stampMarkup(bare.matched[0], { id: "bare" });
+  assert.equal(bareInk.indexOf("<image"), -1);
+  assert.match(bareInk, /Second Stop/);
   var listed = {
     crawlName: "Magnolia Lane Market",
     name: "Magnolia Ln Market",

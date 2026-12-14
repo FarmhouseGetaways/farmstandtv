@@ -1,12 +1,9 @@
-/* Until revealAt (or showStands is forced on), the public tour URL sends
-   people back to the crawl page. The private preview path is a different
-   URL and is not handled here. Starting the tour itself waits until
-   tourOpensAt, which the page checks. */
+/* Until showStands is turned on, the public tour URL sends people back
+   to the crawl page. A clock time does not open it. The private preview
+   path is a different URL and is not handled here. Starting the tour
+   itself waits until tourOpensAt, which the page checks. */
 function revealed(data) {
-  if (!data) return false;
-  if (data.showStands === true) return true;
-  const t = Date.parse(data.revealAt || "");
-  return Number.isFinite(t) && Date.now() >= t;
+  return !!(data && data.showStands === true);
 }
 
 export default async (req, context) => {

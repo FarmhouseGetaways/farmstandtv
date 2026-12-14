@@ -1,7 +1,8 @@
 /* Pure helpers for the Christmas Crawl. No DOM, no network.
  *
- * The lineup lives in data/crawl2026.json. This file only decides how a
- * name, id, or slug in that list is matched to a stand, how West start
+ * The lineup lives in data/crawl2026.json, and on the private preview in
+ * the list the page loads on top of that file. This file only decides how
+ * a name, id, or slug in that list is matched to a stand, how West start
  * and East start order that lineup, and when a stop counts as reached.
  *
  * Loaded as a plain script in the browser (window.CrawlLogic) and as a
@@ -67,16 +68,76 @@
     return !!(s && s.lat != null && s.lng != null && !s.outOfRange && isFinite(s.lat) && isFinite(s.lng));
   }
 
+  function stampInk(v) {
+    var s = String(v == null ? "" : v).trim();
+    if (!s || s.length > 80) return "";
+    return s;
+  }
+
   function entryBits(entry) {
     if (entry && typeof entry === "object") {
       return {
         name: String(entry.name || "").trim(),
         match: String(entry.match || "").trim(),
-        instagram: String(entry.instagram || "").replace(/^@/, "").trim()
+        instagram: String(entry.instagram || "").replace(/^@/, "").trim(),
+        address: String(entry.address || "").trim(),
+        hours: String(entry.hours || "").trim(),
+        sells: String(entry.sells || "").trim(),
+        phone: String(entry.phone || "").trim(),
+        lat: entry.lat,
+        lng: entry.lng,
+        logo: logoUrl(entry.logo),
+        stampName: stampInk(entry.stampName)
       };
     }
     var raw = entry == null ? "" : String(entry).trim();
-    return { name: raw, match: "", instagram: "" };
+    return {
+      name: raw, match: "", instagram: "",
+      address: "", hours: "", sells: "", phone: "",
+      lat: null, lng: null, logo: "", stampName: ""
+    };
+  }
+
+  /* A blank lat would become 0, which is a real number and the wrong ocean. */
+  function hasOwnPin(bits) {
+    if (!bits || bits.lat == null || bits.lng == null || bits.lat === "" || bits.lng === "") return false;
+    return isFinite(Number(bits.lat)) && isFinite(Number(bits.lng));
+  }
+
+  function fillBlanks(found, bits) {
+    var fields = ["address", "hours", "sells", "phone"];
+    var i;
+    for (i = 0; i < fields.length; i++) {
+      var k = fields[i];
+      if (!bits[k]) continue;
+      if (found[k] == null || String(found[k]).trim() === "") found[k] = bits[k];
+    }
+  }
+
+  /* Crawl-only stop. It is not written to the everyday stand feed.
+     Coordinates are required; an address alone is not enough to invent a pin. */
+  function standFromEntry(bits) {
+    if (!hasOwnPin(bits)) return null;
+    var ig = bits.instagram
+      ? "https://www.instagram.com/" + bits.instagram.replace(/^@/, "").replace(/\/+$/, "") + "/"
+      : "";
+    var s = saneStand({
+      name: bits.name || bits.match,
+      address: bits.address,
+      hours: bits.hours,
+      sells: bits.sells,
+      phone: bits.phone,
+      lat: Number(bits.lat),
+      lng: Number(bits.lng),
+      instagram: ig
+    });
+    if (!s.name) return null;
+    if (bits.name) s.crawlName = bits.name;
+    if (bits.instagram) s.crawlInstagram = bits.instagram;
+    if (bits.logo) s.logo = bits.logo;
+    if (bits.stampName) s.stampName = bits.stampName;
+    s.crawlOnly = true;
+    return s;
   }
 
   function igHandle(value) {
@@ -127,7 +188,9 @@
         for (j = 0; j < labels.length; j++) {
           if (textHit(labels[j], s)) { found = s; break; }
         }
-        if (!found && bits.instagram) {
+        /* A stop that brings its own pin must not attach to a different
+           stand just because they share an Instagram account. */
+        if (!found && bits.instagram && !hasOwnPin(bits)) {
           var wantHandle = igHandle(bits.instagram);
           var handles = standHandles(s);
           for (j = 0; j < handles.length; j++) {
@@ -136,18 +199,21 @@
         }
       }
       if (!found) {
-        missing.push(bits.instagram ? { name: bits.name, instagram: bits.instagram } : bits.name);
+        var made = standFromEntry(bits);
+        if (made && located(made)) matched.push(made);
+        else missing.push(bits.instagram ? { name: bits.name, instagram: bits.instagram } : (bits.name || bits.match));
       } else {
         used[standKey(found)] = 1;
         if (bits.name) found.crawlName = bits.name;
         if (bits.instagram) found.crawlInstagram = bits.instagram;
-        /* stampName is only the ink inside the stamp. The list keeps crawlName. */
-        var stampName = (entry && typeof entry === "object") ? String(entry.stampName || "").trim() : "";
-        if (stampName && stampName.length <= 80) found.stampName = stampName;
+        fillBlanks(found, bits);
+        /* stampName is only the ink inside the stamp. The list keeps crawlName.
+           A private lineup entry sets it the same way. */
+        if (bits.stampName) found.stampName = bits.stampName;
         /* The live directory does not carry logos. A logo on the crawl
-           entry fills that in, and never replaces one the directory already has. */
-        var fromEntry = (entry && typeof entry === "object") ? logoUrl(entry.logo) : "";
-        if (fromEntry && !standLogo(found)) found.logo = fromEntry;
+           entry, including one from the private lineup, fills that in
+           and never replaces one the directory already has. */
+        if (bits.logo && !standLogo(found)) found.logo = bits.logo;
         matched.push(found);
       }
     });
@@ -388,16 +454,21 @@
     } catch (e) { return ""; }
   }
 
-  /* Public coming-soon line. No stand count while the list is still shut. */
-  function standCountLine() {
-    return "The full list of stands will be revealed Friday, December 18.";
+  /* Public coming-soon line. It announces the count and the Saturday
+     morning. It does not name the stands. */
+  function standCountLine(n) {
+    n = parseInt(n, 10);
+    if (!isFinite(n) || n < 0) n = 0;
+    var line = n === 1
+      ? "There is currently 1 stand participating."
+      : "There are currently " + n + " stands participating, with more joining every week.";
+    return line + " The full list of stands will be revealed the morning of Saturday, December 19.";
   }
 
-  /* revealAt and tourOpensAt are ISO times with the Pacific offset.
-     December is standard time, so the offset is -08:00. The tour opens
-     at 9:00 AM PT on Saturday. Comparing instants is the clock check.
-     A missing or unreadable time stays shut. Public copy names the
-     Friday list by the day only. */
+  /* tourOpensAt is an ISO time with the Pacific offset. December is
+     standard time, so the offset is -08:00. The tour opens at 9:00 AM PT
+     on Saturday. The stand list does not follow that clock. It stays shut
+     until showStands is true. A missing or unreadable time stays shut. */
   function gateOpen(iso, now) {
     var t = Date.parse(String(iso == null ? "" : iso));
     if (!isFinite(t)) return false;
@@ -405,10 +476,8 @@
     return n >= t;
   }
 
-  function standsRevealed(config, now) {
-    if (!config) return false;
-    if (config.showStands === true) return true;
-    return gateOpen(config.revealAt, now);
+  function standsRevealed(config) {
+    return !!(config && config.showStands === true);
   }
 
   function tourUnlocked(config, now) {

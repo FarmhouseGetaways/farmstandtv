@@ -188,7 +188,7 @@
     if (soon) soon.hidden = open;
     if (!open) {
       var soonLine = document.getElementById("crawl-soon-line");
-      if (soonLine) soonLine.textContent = CrawlLogic.standCountLine();
+      if (soonLine) soonLine.textContent = CrawlLogic.standCountLine(pack.participantCount);
     }
     Array.prototype.forEach.call(document.querySelectorAll(".needs-stands"), function (el) {
       el.hidden = !open;

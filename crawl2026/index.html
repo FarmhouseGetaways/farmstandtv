@@ -27,7 +27,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/images/crawl/crawl-2026-favicon-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="/images/crawl/crawl-2026-icon-192.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/images/crawl/crawl-2026-apple-touch-icon.png">
-<!-- The list opens at revealAt and the tour at tourOpensAt in data/crawl2026.json. -->
+<!-- The list stays hidden until showStands is true. The tour opens at tourOpensAt. -->
 <link rel="manifest" href="/crawl2026/manifest.webmanifest">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -75,7 +75,7 @@ if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)document.docum
           <img src="/images/crawl/crawl-2026-logo-512.png" srcset="/images/crawl/crawl-2026-logo-512.png 512w, /images/crawl/crawl-2026-logo-1024.png 1024w" sizes="(max-width: 46rem) 92vw, 640px" width="1024" height="1024" alt="Ramona Farm Stand Christmas Crawl 2026">
         </picture>
       </h1>
-      <div class="hq-card">
+      <div class="hq-card needs-stands" hidden>
         <p class="hq-kicker">Crawl HQ</p>
         <div class="hq-body">
           <div class="hq-place">
@@ -181,7 +181,7 @@ if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)document.docum
     <div class="wrap centered rv">
       <span class="kicker">The stands</span>
       <h2 class="display">Coming <em class="lit">soon.</em></h2>
-      <p class="lede" id="crawl-soon-line">The full list of stands will be revealed Friday, December 18.</p>
+      <p class="lede" id="crawl-soon-line">There are currently 21 stands participating, with more joining every week. The full list of stands will be revealed the morning of Saturday, December 19.</p>
     </div>
   </section>
 
