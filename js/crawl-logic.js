@@ -402,7 +402,7 @@
     var miles = meters / 1609.344;
     if (miles < 0.1) {
       var feet = Math.round(meters * 3.28084 / 10) * 10;
-      if (feet < 50) return "right here";
+      if (feet < 50) feet = 50;
       return feet + " ft";
     }
     if (miles < 10) return (Math.round(miles * 10) / 10).toFixed(1) + " mi";
@@ -608,7 +608,9 @@
       start: start === "east" ? "east" : "west",
       custom: custom,
       nav: change.nav != null ? !!change.nav : !!base.nav,
-      voice: change.voice != null ? change.voice !== false : base.voice !== false
+      voice: change.voice != null ? change.voice !== false : base.voice !== false,
+      day: change.day != null ? change.day : (base.day || ""),
+      welcomed: change.welcomed != null ? !!change.welcomed : !!base.welcomed
     };
   }
 
@@ -743,10 +745,10 @@
 
   function rimSize(text) {
     var n = String(text || "").length;
-    if (n > 34) return 8.5;
-    if (n > 26) return 10;
-    if (n > 18) return 11.5;
-    return 13;
+    if (n > 28) return 7.2;
+    if (n > 22) return 8.2;
+    if (n > 18) return 10;
+    return 12.5;
   }
 
   function inkSeed(name) {
@@ -798,7 +800,8 @@
         '<path id="' + botPath + '" d="M 32,132 A 78,78 0 0 0 168,132" fill="none"/>' +
         '<text font-family="Karla, sans-serif" font-size="' + rimSize(top) +
           '" font-weight="700" fill="#8E2432" letter-spacing="' + (top === "STAMPED" ? "3.2" : "1.1") + '">' +
-          '<textPath href="#' + topPath + '" startOffset="50%" text-anchor="middle">' +
+          '<textPath href="#' + topPath + '" startOffset="50%" text-anchor="middle"' +
+          (top.length > 16 ? ' textLength="148" lengthAdjust="spacing"' : "") + '>' +
           escHtml(top) + "</textPath></text>" +
         '<text font-family="Karla, sans-serif" font-size="9.25" font-weight="700" fill="#8E2432" letter-spacing=".4">' +
           '<textPath href="#' + botPath + '" startOffset="50%" text-anchor="middle" textLength="168" lengthAdjust="spacing">' +
@@ -810,8 +813,8 @@
     var logoBox = 0;
     var logoCy = 100;
     if (logo) {
-      logoBox = mini ? 86 : 104;
-      var yShift = mini ? 0 : -4;
+      logoBox = mini ? 86 : 72;
+      var yShift = mini ? 0 : -16;
       logoCy = 100 + yShift;
       var xy = 100 - logoBox / 2;
       /* Cream plate under the mark. A transparent logo needs it. One that
@@ -824,11 +827,27 @@
         '<circle cx="100" cy="' + logoCy + '" r="' + (logoBox / 2) +
         '" fill="none" stroke="#8E2432" stroke-width="1.15" opacity=".7"/>';
       if (!mini) {
-        core += '<text x="100" y="' + (logoCy + 6) + '" text-anchor="middle" font-family="Karla, sans-serif" font-size="14" font-weight="700" letter-spacing="2.8" fill="#8E2432" stroke="#F7F4EA" stroke-width="3" paint-order="stroke">STAMPED</text>';
+        core += '<text x="100" y="' + (logoCy + logoBox / 2 + 14) + '" text-anchor="middle" font-family="Karla, sans-serif" font-size="11" font-weight="700" letter-spacing="1.4" fill="#8E2432">STAMPED</text>';
       }
     } else if (mini) {
-      core = '<text x="100" y="108" text-anchor="middle" font-family="Georgia, serif" font-size="42" fill="#8E2432">' +
-        escHtml(stampInitials(name)) + "</text>";
+      var miniLines = nameLines(name);
+      var miniLong = 1;
+      miniLines.forEach(function (line) { if (line.length > miniLong) miniLong = line.length; });
+      var miniSize = Math.round(128 / (miniLong * 0.52));
+      if (miniLines.length > 2) miniSize = Math.min(miniSize, 26);
+      else if (miniLines.length > 1) miniSize = Math.min(miniSize, 30);
+      if (miniSize > 36) miniSize = 36;
+      if (miniSize < 22) miniSize = 22;
+      var miniGap = miniSize + 2;
+      var miniY = 108 - ((miniLines.length - 1) * miniGap) / 2;
+      core = miniLines.map(function (line, n) {
+        var wide = line.length * miniSize * 0.55 > 124;
+        return '<text x="100" y="' + (miniY + n * miniGap).toFixed(1) +
+          '" text-anchor="middle" font-family="Karla, sans-serif" font-size="' + miniSize +
+          '" font-weight="700" fill="#1A1408"' +
+          (wide ? ' textLength="124" lengthAdjust="spacingAndGlyphs"' : "") +
+          ">" + escHtml(line) + "</text>";
+      }).join("");
     } else {
       var lines = nameLines(name);
       var size = nameSize(lines);
@@ -880,7 +899,7 @@
      the route, not a sign that tracking is still waiting to begin. */
   function tourProgressLine(info) {
     info = info || {};
-    if (info.done) return "You’ve visited every stand.";
+    if (info.done) return finishLine(info.stamped, info.skipped);
     if (info.active || info.visited) {
       var nextName = String(info.nextName || "").trim();
       return nextName ? "Next stop, " + nextName : "";
@@ -1048,16 +1067,52 @@
     return "Continue";
   }
 
+  /* The first road you actually drive, skipping a nameless shuffle
+     out of the parking spot. The stand name stays on the time line. */
+  function drivingStep(route) {
+    var steps = (route && route.steps) || [];
+    var i;
+    for (i = 0; i < steps.length; i++) {
+      if (steps[i].type === "arrive") break;
+      if (roadName(steps[i].name)) return steps[i];
+    }
+    return steps[0] || null;
+  }
+
+  function headCue(route) {
+    var step = drivingStep(route);
+    var name = roadName(step && step.name);
+    var bearing = step && step.bearing != null && isFinite(step.bearing) ? step.bearing : null;
+    var dir = compassName(bearing);
+    var text = dir && name ? "Head " + dir + " on " + name
+      : name ? "Head out on " + name
+      : dir ? "Head " + dir
+      : "Head out";
+    return { text: text, bearing: bearing };
+  }
+
   function departPrompt(route) {
-    var stand = route && route.standName ? route.standName : "the next stop";
-    var step = route && route.steps && route.steps[0];
-    if (!step || step.type !== "depart") return "Head toward " + stand + ".";
-    var name = roadName(step.name);
-    var dir = compassName(step.bearing);
-    if (dir && name) return "Head " + dir + " on " + name + ".";
-    if (name) return "Head out on " + name + ".";
-    if (dir) return "Head " + dir + " toward " + stand + ".";
-    return "Head toward " + stand + ".";
+    var steps = (route && route.steps) || [];
+    if (!steps.length || steps[0].type !== "depart") return "Head out.";
+    return headCue(route).text + ".";
+  }
+
+  /* Up is north. A head instruction turns with the compass. A turn
+     uses the maneuver: left, right, slight, sharp, U-turn, or straight. */
+  function maneuverArrow(card) {
+    if (!card) return 0;
+    if (card.head && card.bearing != null && isFinite(card.bearing)) {
+      return ((card.bearing % 360) + 360) % 360;
+    }
+    var mod = card.modifier || "straight";
+    if (mod === "uturn") return 180;
+    if (mod === "sharp left") return -135;
+    if (mod === "left") return -90;
+    if (mod === "slight left") return -40;
+    if (mod === "slight right") return 40;
+    if (mod === "right") return 90;
+    if (mod === "sharp right") return 135;
+    return 0;
   }
 
   /* The step you are on already happened. The banner and the voice
@@ -1236,6 +1291,26 @@
     };
   }
 
+  /* A saved road is only usable when the person is actually at the
+     stand it leaves from. Anywhere else is routed live from the GPS
+     fix. The position marker stays on that fix, not on the stand. */
+  var SAVED_LEG_NEAR_M = 200;
+
+  function savedLegFromUser(cache, user, stands, next) {
+    if (!located(user) || !located(next)) return null;
+    var nextKey = standKey(next);
+    var best = null;
+    var bestD = SAVED_LEG_NEAR_M;
+    (stands || []).forEach(function (s) {
+      if (!located(s)) return;
+      if (standKey(s) === nextKey) return;
+      var d = haversine(user, s);
+      if (d < bestD) { bestD = d; best = s; }
+    });
+    if (!best) return null;
+    return cachedLeg(cache, best, next);
+  }
+
   /* Live routing is only for a reroute or a leg we did not precompute.
      The demo server, then the same call again, then the FOSSGIS server.
      No key and no account. */
@@ -1268,6 +1343,38 @@
     return (Math.round(miles * 10) / 10).toFixed(1) + " miles";
   }
 
+  function finishLine(stamped, skipped) {
+    stamped = stamped || 0;
+    skipped = skipped || 0;
+    if (!stamped) return "Merry Christmas! Thanks for crawling with us.";
+    if (!skipped) return "Merry Christmas! You collected every stamp.";
+    if (stamped === 1) return "Merry Christmas! You collected 1 stamp.";
+    return "Merry Christmas! You collected " + stamped + " stamps.";
+  }
+
+  function headingLine(standName, seconds) {
+    var name = String(standName || "").trim() || "the next stop";
+    var line = "Heading to " + name;
+    if (seconds != null && isFinite(seconds) && seconds >= 45) {
+      var min = Math.max(1, Math.round(seconds / 60));
+      line += ", about " + min + (min === 1 ? " minute" : " minutes");
+    }
+    return line + ".";
+  }
+
+  function pacificDay(now) {
+    try {
+      return new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Los_Angeles",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+      }).format(now == null ? new Date() : new Date(now));
+    } catch (e) {
+      return "";
+    }
+  }
+
   function welcomeLine(standName, meters) {
     var name = String(standName || "").trim() || "the first stop";
     var line = "Welcome to the Ramona Farm Stand Christmas Crawl! Your first stop is " + name;
@@ -1286,13 +1393,15 @@
     return line + " They've got " + about + ".";
   }
 
-  function stampSpeech(nextName, meters) {
+  function stampSpeech(nextName, seconds) {
     var name = String(nextName || "").trim();
     if (!name) {
       return "That's every stop! Thanks for joining the Ramona Farm Stand Christmas Crawl. Merry Christmas!";
     }
-    var dist = spokenDistance(meters);
-    if (dist) return "Stamped! Next up is " + name + ", about " + dist + " away.";
+    if (seconds != null && isFinite(seconds) && seconds >= 45) {
+      var min = Math.max(1, Math.round(seconds / 60));
+      return "Stamped! Next up is " + name + ", about " + min + (min === 1 ? " minute" : " minutes") + ".";
+    }
     return "Stamped! Next up is " + name + ".";
   }
 
@@ -1426,18 +1535,38 @@
 
   function navBanner(progress, route) {
     if (!progress || !route) return null;
+    var steps = route.steps || [];
+    var cur = steps[progress.stepIndex] || {};
     var step = upcomingStep(route, progress) || {};
-    var street = roadName(step.name) || route.standName || "Next stop";
-    if (step.type === "arrive" || progress.distanceToEnd <= NAV_ARRIVE_M) {
+    var street = roadName(step.name) || "";
+    if (step.type === "arrive" || cur.type === "arrive" || progress.distanceToEnd <= NAV_ARRIVE_M) {
       return {
         modifier: "straight",
-        street: route.standName || street,
+        bearing: null,
+        head: false,
+        street: "Arriving",
         distance: progress.distanceToEnd,
         arriving: true
       };
     }
+    /* A few yards of unnamed depart is not a turn. Say the road you
+       are heading onto, and point the arrow along that road. */
+    if (cur.type === "depart" && progress.distanceToManeuver < 80) {
+      var head = headCue(route);
+      return {
+        modifier: "straight",
+        bearing: head.bearing,
+        head: head.bearing != null,
+        street: head.text,
+        distance: progress.distanceToManeuver,
+        arriving: false
+      };
+    }
+    if (!street) street = turnClause(step);
     return {
       modifier: step.modifier || "straight",
+      bearing: null,
+      head: false,
       street: street,
       distance: progress.distanceToManeuver,
       arriving: false
@@ -1485,6 +1614,7 @@
     NAV_OFF_M: NAV_OFF_M,
     roadName: roadName,
     departPrompt: departPrompt,
+    maneuverArrow: maneuverArrow,
     duePrompts: duePrompts,
     turnClause: turnClause,
     parseOsrmRoute: parseOsrmRoute,
@@ -1493,10 +1623,15 @@
     shouldReroute: shouldReroute,
     routeCacheKey: routeCacheKey,
     cachedLeg: cachedLeg,
+    savedLegFromUser: savedLegFromUser,
+    SAVED_LEG_NEAR_M: SAVED_LEG_NEAR_M,
     routeAttemptPlan: routeAttemptPlan,
     displayName: displayName,
     spokenDistance: spokenDistance,
     welcomeLine: welcomeLine,
+    headingLine: headingLine,
+    finishLine: finishLine,
+    pacificDay: pacificDay,
     arrivalLine: arrivalLine,
     stampSpeech: stampSpeech,
     createSpeaker: createSpeaker,

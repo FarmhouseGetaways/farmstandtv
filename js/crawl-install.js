@@ -2,6 +2,7 @@
 (function () {
   var tip = document.getElementById("install-tip");
   if (!tip) return;
+  if (/\/map\/?$/.test(location.pathname)) return;
   var KEY = "fstv-crawl-install-hide";
   try { if (localStorage.getItem(KEY)) return; } catch (e) { /* keep showing */ }
   var standalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone;

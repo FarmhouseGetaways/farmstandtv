@@ -63,9 +63,9 @@
     var west = (pack.orders && pack.orders.west) || pack.matched || [];
     var east = (pack.orders && pack.orders.east) || west.slice().reverse();
     var choice = CrawlLogic.orderForVisit(readTour(), west, east);
-    var choices = pack.routeChoices || [
-      { id: "west", label: "West start" },
-      { id: "east", label: "East start" }
+    var choices = [
+      { id: "west", label: "West side" },
+      { id: "east", label: "East side" }
     ];
     var canonical = (choice.start === "east" ? east : west)[0];
     var savedTour = readTour();
@@ -109,27 +109,15 @@
       });
     }
 
-    var first = choice.order[0];
-    var firstName = standLabel(first);
     var lede = document.getElementById("crawl-lede");
-    if (lede) {
-      lede.textContent = LEDE_OPEN + (firstName
-        ? "The tour starts at " + firstName + "."
-        : "The tour starts at Mini Barn Market.");
+    if (lede && !lede.getAttribute("data-set")) {
+      lede.textContent = LEDE_OPEN;
+      lede.setAttribute("data-set", "1");
     }
     var goNote = document.querySelector(".tour-go-note");
-    if (goNote) {
-      goNote.textContent = firstName
-        ? "The tour starts at " + firstName + "."
-        : "The tour starts at Mini Barn Market.";
-    }
+    if (goNote) goNote.hidden = true;
     var step = document.getElementById("how-step-1");
-    if (step) {
-      var hq = !first || CrawlLogic.isFirstStop(first, pack.firstStop || "mini-barn-market");
-      step.innerHTML = hq
-        ? "Mini Barn Market is crawl headquarters and your first stop.<br>December 19 or 20, 9 AM to 5 PM."
-        : "Mini Barn Market is crawl headquarters. Your first stop is " + esc(firstName) + ".<br>December 19 or 20, 9 AM to 5 PM.";
-    }
+    if (step) step.textContent = "Open the map and begin at your first stop.";
 
     var ordered = choice.order;
     var total = ordered.length + pack.missing.length;
@@ -139,7 +127,7 @@
       var bits = ['<li class="crawl-card' + (unmatched ? " crawl-unmatched" : "") + '">',
         '<span class="crawl-num">' + (i + 1) + "</span>",
         "<h3>" + esc(name) +
-          (!unmatched && s.ours ? ' <span class="fsrow-ours">Ours</span>' : "") + "</h3>"];
+          (!unmatched && s.ours ? ' <span class="fsrow-ours">Crawl HQ</span>' : "") + "</h3>"];
       if (!unmatched && s.hours) bits.push('<p class="crawl-hours">' + esc(s.hours) + "</p>");
       if (!unmatched && s.address) bits.push('<p class="crawl-addr">' + esc(s.address) + "</p>");
       if (!unmatched && s.sells) bits.push('<p class="crawl-sells">' + esc(s.sells) + "</p>");
