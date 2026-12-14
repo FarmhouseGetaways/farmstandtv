@@ -125,10 +125,7 @@
     }
     var step = document.getElementById("how-step-1");
     if (step) {
-      var hq = !first || CrawlLogic.isFirstStop(first, pack.firstStop || "mini-barn-market");
-      step.innerHTML = hq
-        ? "Mini Barn Market is crawl headquarters and your first stop.<br>December 19 or 20, 9 AM to 5 PM."
-        : "Mini Barn Market is crawl headquarters. Your first stop is " + esc(firstName) + ".<br>December 19 or 20, 9 AM to 5 PM.";
+      step.textContent = "Start the tour at your first stop. December 19 or 20, 9 AM to 5 PM.";
     }
 
     var ordered = choice.order;
