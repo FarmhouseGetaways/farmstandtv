@@ -139,6 +139,34 @@
       : "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(q);
   }
 
+  function mapAppLinks(stand) {
+    if (!stand || !CrawlLogic.located(stand)) return [];
+    var lat = stand.lat;
+    var lng = stand.lng;
+    var pair = lat + "," + lng;
+    var apps = [];
+    if (isAppleMobile()) {
+      apps.push({ name: "Apple Maps", href: "https://maps.apple.com/?daddr=" + encodeURIComponent(pair) + "&dirflg=d" });
+    }
+    apps.push({ name: "Google Maps", href: "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(pair) + "&travelmode=driving" });
+    apps.push({ name: "Waze", href: "https://waze.com/ul?ll=" + encodeURIComponent(pair) + "&navigate=yes" });
+    return apps;
+  }
+
+  function openMapPicker(stand) {
+    var box = document.getElementById("maps-pick");
+    var links = document.getElementById("maps-pick-links");
+    var title = document.getElementById("maps-pick-title");
+    if (!box || !links || !stand) return;
+    if (title) title.textContent = "Use your own navigation";
+    links.innerHTML = mapAppLinks(stand).map(function (app) {
+      return '<a class="maps-app" href="' + esc(app.href) + '" target="_blank" rel="noopener">' + esc(app.name) + "</a>";
+    }).join("");
+    if (typeof box.showModal === "function") {
+      if (!box.open) box.showModal();
+    } else box.setAttribute("open", "");
+  }
+
   function navLabel() {
     return "Directions";
   }
@@ -367,12 +395,13 @@
     if (s.address) bits.push('<p class="pop-addr">' + esc(s.address) + "</p>");
     var next = nextStop();
     var ours = next && keyOf(next) === keyOf(s);
-    if (ours) {
-      bits.push('<p class="pop-links"><button type="button" class="pop-restart">Restart the tour</button></p></div>');
-    } else if (state.active) {
-      bits.push('<p class="pop-links"><button type="button" class="pop-gonext" data-key="' + esc(keyOf(s)) + '">Go here next</button></p></div>');
+    var own = '<button type="button" class="own-nav" data-key="' + esc(keyOf(s)) + '">Use your own navigation</button>';
+    if (ours && state.active && !state.navOn) {
+      bits.push('<p class="pop-links"><button type="button" class="pop-restart">Resume the tour</button>' + own + '</p></div>');
+    } else if (state.active && !ours) {
+      bits.push('<p class="pop-links"><button type="button" class="pop-gonext" data-key="' + esc(keyOf(s)) + '">Go here next</button>' + own + '</p></div>');
     } else {
-      bits.push('<p class="pop-links"><a href="' + esc(directionsURL(s)) + '" target="_blank" rel="noopener">Open in Maps</a></p></div>');
+      bits.push('<p class="pop-links">' + own + '</p></div>');
     }
     return bits.join("");
   }
@@ -862,8 +891,12 @@
       state.navZoomed = false;
     }
     applyNavProgress();
+    updateLegReadout();
     drawLive(state.nav.coords);
-    if (speakDepart) speakDue(true);
+    if (speakDepart && state.skipDepart) {
+      state.skipDepart = false;
+      state.navSpoken.depart = 1;
+    } else if (speakDepart) speakDue(true);
     renderNav();
     if (state.rerouteUntil && state.rerouteUntil > Date.now()) {
       setTimeout(renderNav, state.rerouteUntil - Date.now() + 30);
@@ -1006,12 +1039,12 @@
     if (el.status && /Finding you|Tap Directions anytime|Turn on location/.test(el.status.textContent || "")) setStatus("");
     showHere(false);
     drawUser();
-    updateLegReadout();
     if (state.navOn && !state.legLoading) {
       var target = nextStop();
       if (!state.nav || !target || state.routedKey !== keyOf(target)) loadLeg("start");
     }
     applyNavProgress();
+    updateLegReadout();
     if (state.navOn) {
       maybeReroute();
       if (!state.rerouting) speakDue(false);
@@ -1030,18 +1063,23 @@
   }
 
   function paintPaused(kind) {
-    var node = document.getElementById("loc-paused");
-    if (!node) return;
+    var box = document.getElementById("loc-off");
+    if (!box) return;
+    var text = document.getElementById("loc-paused");
+    var actions = box.querySelector(".loc-off-actions");
     if (!kind) {
-      node.hidden = true;
-      node.classList.add("is-off");
+      box.hidden = true;
+      box.classList.add("is-off");
       return;
     }
-    node.hidden = false;
-    node.classList.remove("is-off");
-    node.textContent = kind === "denied"
-      ? "Location is off. Turn on Location: Settings, then Safari, then Location, then Allow."
-      : "Location paused. Tap to resume.";
+    box.hidden = false;
+    box.classList.remove("is-off");
+    if (text) {
+      text.textContent = kind === "denied"
+        ? "Location is off. Turn on Location: Settings, then Safari, then Location, then Allow."
+        : "Location paused. Tap to try again.";
+    }
+    if (actions) actions.hidden = kind !== "denied";
   }
 
   function onPosErr(err) {
@@ -1053,11 +1091,9 @@
       clearYou();
       state.user = null;
       refreshRoute();
-      if (state.active) {
-        setStatus("");
-        showHere(false);
-        paintPaused("denied");
-      }
+      setStatus("");
+      showHere(false);
+      paintPaused("denied");
       return;
     }
     /* A timeout or a miss is not the end of the tour. Try again.
@@ -1174,6 +1210,10 @@
     if (state.watchId == null) armWatch();
     render();
     refreshRoute();
+    if (state.map && state.map.invalidateSize) {
+      state.map.invalidateSize();
+      setTimeout(function () { if (state.map) state.map.invalidateSize(); }, 80);
+    }
     if (state.navOn) loadLeg("start");
   }
 
@@ -1186,7 +1226,13 @@
     paintPaused("");
   }
 
+  function closeMore() {
+    var panel = document.getElementById("more-panel");
+    if (panel) panel.hidden = true;
+  }
+
   function endTour() {
+    closeMore();
     state.active = false;
     state.navOn = false;
     state.nav = null;
@@ -1234,11 +1280,25 @@
   }
 
   function legFigures() {
+    if (state.nav && state.navProgress && isFinite(state.navProgress.distanceToEnd) && !state.nav.fallback) {
+      var left = Math.max(0, state.navProgress.distanceToEnd);
+      var total = state.nav.meters > 1 ? state.nav.meters : left;
+      var ratio = total > 1 ? left / total : 1;
+      var seconds = (isFinite(state.nav.seconds) ? state.nav.seconds : 0) * ratio;
+      return { meters: left, seconds: seconds };
+    }
     var meters = roadMeters();
     if (meters == null) return null;
-    var seconds = roadSeconds();
-    if (seconds == null) seconds = CrawlLogic.estimateSeconds(meters);
-    return { meters: meters, seconds: seconds };
+    var whole = roadSeconds();
+    if (whole == null) whole = CrawlLogic.estimateSeconds(meters);
+    return { meters: meters, seconds: whole };
+  }
+
+  function secondsBetween(from, to) {
+    if (!from || !to || !state.routeCache || !CrawlLogic.cachedLeg) return null;
+    var leg = CrawlLogic.cachedLeg(state.routeCache, from, to);
+    if (leg && isFinite(leg.seconds)) return leg.seconds;
+    return null;
   }
 
   function updateLegReadout() {
@@ -1268,19 +1328,24 @@
     normalize();
     save();
     var nxt = nextStop();
+    var nextSeconds = secondsBetween(stand, nxt);
+    state.nav = null;
+    state.navProgress = null;
+    state.legRoute = null;
+    state.routedKey = "";
     if (el.celName) el.celName.textContent = shown(stand);
     if (el.celDetail) {
       el.celDetail.textContent = nxt
-        ? "Next up is " + shown(nxt) + "."
+        ? "Next stop is " + shown(nxt) + "."
         : finishMessage();
     }
-    if (el.celNext) el.celNext.textContent = nxt ? "On to the next stand" : "Done";
+    if (el.celNext) el.celNext.textContent = nxt ? "On to the next stop" : "Done";
     if (!state.navSpoken.arrive) {
       state.navSpoken.arrive = 1;
       speak(CrawlLogic.arrivalLine(shown(stand), stand && stand.sells));
     }
-    var away = nxt ? roadMeters() : null;
-    speak(CrawlLogic.stampSpeech(nxt ? shown(nxt) : "", away));
+    speak(CrawlLogic.stampSpeech(nxt ? shown(nxt) : "", nextSeconds));
+    if (nxt) state.skipDepart = true;
     paintStamp(stand);
     openCelebrate();
     pressStamp();
@@ -1366,6 +1431,8 @@
     state.routedKey = "";
     fittedKey = "";
     if (!state.active) state.follow = true;
+    closeMore();
+    speak(id === "east" ? "Starting from the East side." : "Starting from the West side.", { force: true, gesture: true });
     save();
     render();
     refreshRoute();
@@ -1402,13 +1469,16 @@
     save();
     var nxt = nextStop();
     if (!nxt || complete()) {
+      speak(CrawlLogic.stampSpeech("", null), { force: true, gesture: true });
       finishTour();
       return;
     }
+    closeMore();
     setStatus("Skipped " + shown(next) + ".");
     render();
     var saved = state.routeCache && CrawlLogic.savedLegFromUser(state.routeCache, state.user, state.stands, nxt);
-    speak(CrawlLogic.headingLine(shown(nxt), saved ? saved.seconds : roadSeconds()), { force: true, gesture: true });
+    state.skipDepart = true;
+    speak(CrawlLogic.headingLine(shown(nxt), saved ? saved.seconds : null), { force: true, gesture: true });
     refreshRoute();
     if (state.navOn) loadLeg("start");
   }
@@ -1428,10 +1498,26 @@
     state.nav = null;
     state.routedKey = "";
     hidePinCard();
+    closeMore();
     setStatus("");
     save();
     if (!state.active || !state.navOn) beginTour();
     else { render(); loadLeg("start"); }
+  }
+
+  function returnToSkipped() {
+    state.skipped = {};
+    state.active = false;
+    state.navOn = false;
+    state.nav = null;
+    state.navProgress = null;
+    state.routedKey = "";
+    state.welcomed = true;
+    closeMore();
+    setStatus("");
+    save();
+    render();
+    beginTour();
   }
 
   function startFresh() {
@@ -1595,8 +1681,7 @@
         el.idle.textContent = "Refresh the page.";
         show(el.idle, true);
       } else if (done) {
-        el.idle.textContent = finishMessage();
-        show(el.idle, true);
+        show(el.idle, false);
       } else if (!state.active) {
         var leadAt = nVis === 0 ? (state.stands[0] || next) : next;
         var leadName = shown(leadAt);
@@ -1616,7 +1701,7 @@
       el.addr.textContent = next.address || "";
       el.hours.textContent = next.hours || "";
       show(el.hours, !!next.hours);
-      if (el.nav) el.nav.textContent = "Restart the tour";
+      if (el.nav) el.nav.textContent = "Resume the tour";
       if (state.active) updateLegReadout();
       else if (el.meta) el.meta.textContent = "";
       if (!state.active) show(el.hours, false);
@@ -1633,7 +1718,7 @@
       el.start.disabled = locked;
       el.start.textContent = locked
         ? "The tour opens Saturday at 9 AM."
-        : (nVis > 0 ? "Resume the tour" : "Start the tour");
+        : ((state.welcomed || nVis > 0 || skipCount() > 0) ? "Resume the tour" : "Start the tour");
     }
     /* Phones pin that button to the bottom edge. Drop the class once the
        tour is running, or finished, so the bar is gone and Directions,
@@ -1644,16 +1729,20 @@
     show(el.end, state.active && !done);
     if (el.orderBtn) show(el.orderBtn, !done && unvisited().length > 1);
     var fresh = document.getElementById("btn-fresh");
-    if (fresh) show(fresh, done);
+    var back = document.getElementById("btn-back");
+    var skippedLeft = skipCount();
+    if (back) {
+      back.textContent = "Go back to skipped stops (" + skippedLeft + ")";
+      show(back, done && skippedLeft > 0);
+    }
+    if (fresh) {
+      show(fresh, done);
+      fresh.classList.toggle("is-quiet", done && skippedLeft > 0);
+    }
     var moreBtn = document.getElementById("btn-more");
     if (moreBtn) show(moreBtn, !!state.active && !done);
-    var maps = document.getElementById("leg-maps");
-    if (maps && next) {
-      maps.href = directionsURL(next);
-      maps.textContent = isAppleMobile() ? "Open in Apple Maps" : "Open in Maps";
-      show(maps, !!geo.denied());
-    }
-    if (geo.denied()) showHere(true);
+    var ownBtn = document.getElementById("own-nav");
+    if (ownBtn) show(ownBtn, !!(next && CrawlLogic.located(next)));
 
     if (el.order) {
       el.order.innerHTML = state.stands.map(function (s, i) {
@@ -1679,7 +1768,7 @@
           '<span class="ord-num">' + (i + 1) + "</span>" +
           '<span class="ord-text"><span class="ord-name">' + esc(shown(s)) +
             (isHq(s) ? ' <span class="hq-chip">HQ</span>' : "") +
-            (s.ours ? ' <span class="fsrow-ours">Ours</span>' : "") + "</span>" +
+            (s.ours ? ' <span class="fsrow-ours">Crawl HQ</span>' : "") + "</span>" +
             (s.address ? '<span class="ord-addr">' + esc(s.address) + "</span>" : "") +
           "</span>" + side + handle + "</li>";
       }).join("");
@@ -1688,11 +1777,12 @@
     var toggle = document.getElementById("start-toggle");
     var ask = document.getElementById("start-ask");
     var help = document.getElementById("start-help");
-    if (ask) ask.hidden = !!state.active || done;
-    if (help) help.hidden = !!state.active || done;
+    var choosing = !state.active && !done && !state.welcomed && nVis === 0 && skipCount() === 0;
+    if (ask) ask.hidden = !choosing;
+    if (help) help.hidden = !choosing;
     if (toggle) {
       var canonical = (state.routes[state.start] || [])[0];
-      toggle.hidden = !!state.active || done;
+      toggle.hidden = !choosing;
       var progress = state.active ? CrawlLogic.tourProgressLine({
         active: state.active,
         done: done,
@@ -1718,7 +1808,7 @@
         progress
       );
     }
-    paintPaused(geo.banner(Date.now(), state.active && !done));
+    paintPaused(geo.denied() ? "denied" : geo.banner(Date.now(), state.active && !done));
 
     renderMarkers();
     renderNav();
@@ -1743,7 +1833,9 @@
     var line = firstWords
       ? CrawlLogic.welcomeLine(shown(next), meters)
       : CrawlLogic.headingLine(shown(next), seconds);
+    if (!firstWords) state.skipDepart = true;
     speak(line, { force: true, gesture: true });
+    closeMore();
     startWatch();
   }
 
@@ -1839,6 +1931,20 @@
       if (again) { e.preventDefault(); beginTour(); return; }
       var go = closest(".pop-gonext");
       if (go) { e.preventDefault(); goHereNext(go.getAttribute("data-key")); return; }
+      var own = closest(".own-nav");
+      if (own) {
+        e.preventDefault();
+        var key = own.getAttribute("data-key");
+        var stand = nextStop();
+        if (key) {
+          var i;
+          for (i = 0; i < state.stands.length; i++) {
+            if (keyOf(state.stands[i]) === key) stand = state.stands[i];
+          }
+        }
+        openMapPicker(stand);
+        return;
+      }
       var undo = closest(".undo-skip");
       if (undo) { e.preventDefault(); undoSkip(undo.getAttribute("data-key")); return; }
       var reset = closest("[data-reset]");
@@ -1853,11 +1959,19 @@
     if (navVoice) navVoice.addEventListener("click", toggleVoice);
     var voiceTapBtn = document.getElementById("voice-tap");
     if (voiceTapBtn) voiceTapBtn.addEventListener("click", voiceTap);
-    if (navEnd) navEnd.addEventListener("click", endNav);
+    if (navEnd) navEnd.addEventListener("click", endTour);
     if (navResume) navResume.addEventListener("click", beginTour);
     if (el.end) el.end.addEventListener("click", endTour);
     var fresh = document.getElementById("btn-fresh");
     if (fresh) fresh.addEventListener("click", startFresh);
+    var back = document.getElementById("btn-back");
+    if (back) back.addEventListener("click", returnToSkipped);
+    var mapsX = document.getElementById("maps-pick-x");
+    var mapsPick = document.getElementById("maps-pick");
+    if (mapsX && mapsPick) mapsX.addEventListener("click", function () {
+      if (mapsPick.close) mapsPick.close();
+      else mapsPick.removeAttribute("open");
+    });
     var more = document.getElementById("btn-more");
     if (more) more.addEventListener("click", function () {
       var panel = document.getElementById("more-panel");

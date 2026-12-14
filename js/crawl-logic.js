@@ -1271,13 +1271,15 @@
     return line + " They've got " + about + ".";
   }
 
-  function stampSpeech(nextName, meters) {
+  function stampSpeech(nextName, seconds) {
     var name = String(nextName || "").trim();
     if (!name) {
       return "That's every stop! Thanks for joining the Ramona Farm Stand Christmas Crawl. Merry Christmas!";
     }
-    var dist = spokenDistance(meters);
-    if (dist) return "Stamped! Next up is " + name + ", about " + dist + " away.";
+    if (seconds != null && isFinite(seconds) && seconds >= 45) {
+      var min = Math.max(1, Math.round(seconds / 60));
+      return "Stamped! Next up is " + name + ", about " + min + (min === 1 ? " minute" : " minutes") + ".";
+    }
     return "Stamped! Next up is " + name + ".";
   }
 
