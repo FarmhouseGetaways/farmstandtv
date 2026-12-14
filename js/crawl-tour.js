@@ -459,6 +459,7 @@
       if (!CrawlLogic.located(s)) return;
       var isNext = !!(next && keyOf(next) === keyOf(s));
       if (beforeStart && !isNext) return;
+      if (complete() && !isVis(s)) return;
       var kind = isVis(s) ? "visited" : (isSkipped(s) ? "skip" : (isNext ? "next" : "rest"));
       var marker = L.marker([s.lat, s.lng], { icon: pinIcon(i + 1, kind, beforeStart && isNext), title: shown(s), zIndexOffset: isNext ? 400 : 0 });
       if (state.active && onPhone) {
@@ -639,15 +640,22 @@
 
   function showFinishMap() {
     if (!state.map) return;
-    var stamped = state.stands.filter(isVis);
-    var list = stamped.length ? stamped : state.stands;
-    var pts = list.filter(CrawlLogic.located).map(function (s) { return [s.lat, s.lng]; });
-    if (!pts.length) return;
+    clearYou();
+    var pts = state.stands.filter(function (s) {
+      return isVis(s) && CrawlLogic.located(s);
+    }).map(function (s) { return [s.lat, s.lng]; });
+    state.map.invalidateSize();
+    if (!pts.length) {
+      fittedKey = "finish-empty";
+      lastFit = [];
+      var first = state.stands.filter(CrawlLogic.located)[0];
+      if (first) state.map.setView([first.lat, first.lng], 12, { animate: false });
+      return;
+    }
     fittedKey = "finish";
     lastFit = pts;
-    state.map.invalidateSize();
-    if (pts.length === 1) state.map.setView(pts[0], 13, { animate: false });
-    else state.map.fitBounds(pts, { padding: [32, 32], maxZoom: 13, animate: false });
+    if (pts.length === 1) state.map.setView(pts[0], 14, { animate: false });
+    else state.map.fitBounds(pts, { padding: [36, 36], maxZoom: 14, animate: false });
   }
 
   function refreshRoute() {
@@ -1312,7 +1320,6 @@
     state.rerouting = false;
     cancelSpeech();
     stopWatch();
-    if (state.locating && !geo.denied()) armWatch();
     save();
     setStatus(finishMessage());
     var recenterDone = document.getElementById("recenter");
@@ -1321,6 +1328,7 @@
     render();
     refreshRoute();
     showFinishMap();
+    setTimeout(showFinishMap, 250);
     if (!state.confettiPlayed) {
       state.confettiPlayed = true;
       var burst = document.getElementById("finish-confetti");
@@ -1777,7 +1785,7 @@
       });
       dots.innerHTML = marks;
     }
-    if (cardLabel) cardLabel.textContent = "Collect a stamp at every stop.";
+    if (cardLabel) cardLabel.textContent = done ? "Your passport" : "Collect a stamp at every stop.";
 
     if (el.idle) {
       if (!state.stands.length) {
@@ -1842,7 +1850,7 @@
     var back = document.getElementById("btn-back");
     var skippedLeft = skipCount();
     if (back) {
-      back.textContent = "Go back to skipped stops (" + skippedLeft + ")";
+      back.textContent = "Go back to skipped stops";
       show(back, done && skippedLeft > 0);
     }
     if (fresh) {

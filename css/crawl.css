@@ -2154,7 +2154,17 @@ body.crawl-tour.tour-can-start .pin-card {
 #nav-voice.is-muted .ico-off { display: block; }
 body.crawl-tour.nav-on .tour-title,
 body.crawl-tour.nav-on .map-when,
-body.crawl-tour.nav-on .tour-fine { display: none !important; }
+body.crawl-tour.nav-on .tour-fine,
+body.crawl-tour.nav-on #stamp-card-label { display: none !important; }
+body.crawl-tour.tour-done .tour-styles { display: none !important; }
+body.crawl-tour.tour-done #stamp-card-label {
+  text-transform: none;
+  letter-spacing: 0;
+  font-family: var(--display, Georgia, serif);
+  font-size: 1.45rem;
+  font-weight: 400;
+  color: #1A1408;
+}
 .nav-actions #nav-end { background: #7E1E2E; color: #F6E2A4; }
 .nav-banner.is-rerouting .nav-arrow { background: #C6A15B; color: #1A1408; }
 body.nav-on .tour-styles { display: none !important; }
