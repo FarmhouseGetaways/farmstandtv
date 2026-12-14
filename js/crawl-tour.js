@@ -323,16 +323,16 @@
     return CrawlLogic.isFirstStop(s, state.firstStop || "mini-barn-market");
   }
 
-  function pinIcon(n, kind, hq) {
-    var tag = hq ? '<b class="hq-tag">HQ</b>' : "";
+  function pinIcon(n, kind, focus) {
+    var size = focus ? 54 : 30;
     var html = kind === "visited"
-      ? '<span class="pin pin-ornament">' + tag + "</span>"
-      : '<span class="pin pin-' + kind + '">' + n + tag + "</span>";
+      ? '<span class="pin pin-ornament"></span>'
+      : '<span class="pin pin-' + kind + (focus ? " pin-focus" : "") + '">' + n + "</span>";
     return L.divIcon({
       className: "pin-wrap",
       html: html,
-      iconSize: [30, 30],
-      iconAnchor: [15, 15]
+      iconSize: [size, size],
+      iconAnchor: [size / 2, size / 2]
     });
   }
 
@@ -407,11 +407,14 @@
     state.markers.clearLayers();
     var next = nextStop();
     var onPhone = phoneMap();
+    var beforeStart = !state.active;
     state.stands.forEach(function (s, i) {
       s._marker = null;
       if (!CrawlLogic.located(s)) return;
-      var kind = isVis(s) ? "visited" : (next && keyOf(next) === keyOf(s) ? "next" : "rest");
-      var marker = L.marker([s.lat, s.lng], { icon: pinIcon(i + 1, kind, false), title: shown(s), zIndexOffset: kind === "next" ? 400 : 0 });
+      var isNext = !!(next && keyOf(next) === keyOf(s));
+      if (beforeStart && !isNext) return;
+      var kind = isVis(s) ? "visited" : (isNext ? "next" : "rest");
+      var marker = L.marker([s.lat, s.lng], { icon: pinIcon(i + 1, kind, beforeStart && isNext), title: shown(s), zIndexOffset: isNext ? 400 : 0 });
       if (onPhone) {
         marker.on("click", function () { showPinCard(s); });
       } else {
@@ -459,7 +462,7 @@
       state.you.setIcon(youIcon());
     }
     var acc = state.user.accuracy;
-    if (isFinite(acc) && acc > 0 && acc <= 400) {
+    if (state.navOn && isFinite(acc) && acc > 0 && acc <= 400) {
       if (!state.halo) {
         state.halo = L.circle(ll, {
           pane: "routes", radius: acc, color: "#1D4ED8", weight: 1,
@@ -565,67 +568,38 @@
     if (coords) paintDone(liveLayers, coords);
   }
 
-  function showLeg(coords, route, next, fitKey) {
-    state.legRoute = route;
-    state.routeIsStraight = !(route && route.fromOsrm);
-    drawLive(lineFromUser(coords));
-    updateLegReadout();
-    if (!state.navOn) fitIfNew(lineFromUser(coords), fitKey || keyOf(next));
-  }
-
-  /* One road: from the phone to the next stop. No line until GPS
-     exists, so nothing sits on Mini Barn Market as a pretend start. */
-  function previewLeg(next, token) {
-    var user = { lat: state.user.lat, lng: state.user.lng };
-    ensureRouteCache().then(function () {
-      if (token !== routeToken || !state.user) return;
-      var saved = CrawlLogic.savedLegFromUser(state.routeCache, state.user, state.stands, next);
-      if (saved) {
-        showLeg(saved.coords, {
-          meters: saved.meters,
-          seconds: saved.seconds,
-          fromOsrm: true,
-          origin: user
-        }, next, keyOf(next) + ":saved");
-        return;
-      }
-      var straightMeters = CrawlLogic.haversine(state.user, next);
-      var bee = [[state.user.lat, state.user.lng], [next.lat, next.lng]];
-      showLeg(bee, {
-        meters: straightMeters,
-        seconds: CrawlLogic.estimateSeconds(straightMeters),
-        fromOsrm: false,
-        origin: user
-      }, next, keyOf(next) + ":bee");
-      osrmAt(ROUTERS[0], [state.user, next], false).then(function (r) {
-        if (token !== routeToken || !state.user) return;
-        r.origin = { lat: state.user.lat, lng: state.user.lng };
-        showLeg(r.coords, r, next, keyOf(next) + ":road");
-      }).catch(function () { /* the straight line is already on the map */ });
-    });
+  /* Before Start, the map stays on stop 1. A GPS fix must not pan it away. */
+  function focusFirstPin() {
+    if (state.navOn || state.active || !state.follow || !state.map) return;
+    var next = nextStop();
+    if (!next || !CrawlLogic.located(next)) return;
+    var key = "pin1:" + (state.start || "west") + ":" + keyOf(next);
+    if (fittedKey === key) return;
+    fittedKey = key;
+    lastFit = [[next.lat, next.lng]];
+    state.map.invalidateSize();
+    state.map.setView([next.lat, next.lng], 15, { animate: false });
   }
 
   function refreshRoute() {
-    var token = ++routeToken;
+    routeToken += 1;
     dropGroup(overviewLayers);
-    var pack = routePairs();
     var next = nextStop();
-    if (state.user && next && CrawlLogic.located(next)) {
-      if (state.active && state.navOn) {
-        updateLegReadout();
-        loadLeg("stop");
-      } else {
-        previewLeg(next, token);
-      }
-    } else {
+    var guiding = !!(state.active && state.navOn && state.user && next && CrawlLogic.located(next));
+    if (!guiding) {
       state.legRoute = null;
       state.routeIsStraight = false;
       show(el.note, false);
       drawLive(null);
-      if (!state.navOn && pack.stands.length) {
-        fitIfNew(pack.stands.map(function (s) { return [s.lat, s.lng]; }), "pins");
+      if (state.halo && state.map) {
+        state.map.removeLayer(state.halo);
+        state.halo = null;
       }
+      focusFirstPin();
+      return;
     }
+    updateLegReadout();
+    loadLeg("stop");
   }
 
   function ensureRouteCache() {
@@ -1001,9 +975,8 @@
       if (!state.rerouting) speakDue(false);
       renderNav();
       followDriver();
-    } else {
-      if (firstFix) refreshRoute();
-      followEdge();
+    } else if (firstFix && !state.active) {
+      refreshRoute();
     }
     maybeArrive();
   }
@@ -1198,6 +1171,7 @@
 
   function updateLegReadout() {
     if (!el.meta) return;
+    if (!state.active) { el.meta.textContent = ""; return; }
     var fig = legFigures();
     if (!fig) {
       el.meta.textContent = "";
@@ -1324,6 +1298,7 @@
     state.routeIsStraight = false;
     state.routedKey = "";
     fittedKey = "";
+    if (!state.active) state.follow = true;
     save();
     render();
     refreshRoute();
@@ -1517,7 +1492,9 @@
       el.hours.textContent = next.hours || "";
       show(el.hours, !!next.hours);
       if (el.nav) el.nav.textContent = "Restart the tour";
-      updateLegReadout();
+      if (state.active) updateLegReadout();
+      else if (el.meta) el.meta.textContent = "";
+      if (!state.active) show(el.hours, false);
     }
     /* In-app directions, not Apple or Google Maps. The Maps handoff
        stays on the “unavailable” line only. */
@@ -1627,6 +1604,10 @@
   function endNav() {
     state.navOn = false;
     state.rerouting = false;
+    state.nav = null;
+    state.navProgress = null;
+    state.routedKey = "";
+    state.navMiss = false;
     cancelSpeech();
     save();
     render();
