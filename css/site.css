@@ -214,6 +214,7 @@ em.lit { font-style: italic; color: var(--screen); }
 .nav a {
   font-size: .7rem; font-weight: 700; letter-spacing: .17em; text-transform: uppercase;
   text-decoration: none; color: var(--bone); opacity: .72; padding-block: .3rem;
+  min-height: 44px; display: inline-flex; align-items: center;
 }
 .nav a:hover { opacity: 1; color: var(--screen); }
 .nav a[aria-current="page"] { opacity: 1; color: var(--screen); }
