@@ -164,6 +164,44 @@ def build_roads(folder):
     return lines
 
 
+def retain_held(stands):
+    """Keep directory rows the My Map does not have.
+
+    hold rows are crawl fallbacks whose names stay off the public
+    response until the reveal. keep rows are the same kind of fallback
+    for stops already on the public lineup. A regeneration copies their
+    fields back onto a same-name row, or appends the row if the My Map
+    has no stand by that name."""
+    path = ROOT / "data/stands.json"
+    if not path.exists():
+        return stands
+    try:
+        previous = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return stands
+    saved = {}
+    for stand in previous.get("stands") or []:
+        if not (stand.get("hold") or stand.get("keep")):
+            continue
+        name = str(stand.get("name") or "").strip().lower()
+        if name:
+            saved[name] = stand
+    if not saved:
+        return stands
+    have = set()
+    for stand in stands:
+        name = str(stand.get("name") or "").strip().lower()
+        have.add(name)
+        prev = saved.get(name)
+        if not prev:
+            continue
+        for key, value in prev.items():
+            if key not in stand and value not in (None, ""):
+                stand[key] = value
+    extra = [stand for name, stand in saved.items() if name not in have]
+    return stands + extra
+
+
 def write(rel, payload):
     path = ROOT / rel
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -186,7 +224,7 @@ def main():
                 f"rather than in Google, so the printed map keeps its labels."
             )
 
-    stands = build_stands(found["Ramona Farmstands"])
+    stands = retain_held(build_stands(found["Ramona Farmstands"]))
     landmarks = build_landmarks(found["Ramona Landmarks"])
     roads = build_roads(found["Road Layer"])
 

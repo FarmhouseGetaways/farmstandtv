@@ -56,7 +56,12 @@
       "lat": 33.0247051,
       "lng": -116.8703705,
       "address": "1424 Welsh Way, Ramona, CA 92065",
-      "url": "https://www.facebook.com/people/The-Corner-Coop-Bakery/61581883975098/"
+      "hours": "Sundays 7am-3pm",
+      "sells": "Cookies, Muffins, eggs, cinnamon rolls",
+      "url": "https://www.facebook.com/people/The-Corner-Coop-Bakery/61581883975098/",
+      "instagram": "https://www.instagram.com/thecornercoopandbakery/",
+      "facebook": "https://www.facebook.com/people/The-Corner-Coop-Bakery/61581883975098/",
+      "keep": true
     },
     {
       "name": "Early Light Farms",
@@ -96,6 +101,31 @@
       "hours": "Mon-Fri 9AM - 5PM",
       "phone": "(760) 870-5162",
       "url": "https://happy-hens.com/"
+    },
+    {
+      "name": "Happy Homestead Farmstand",
+      "lat": 33.0520769,
+      "lng": -116.8521811,
+      "address": "312 Highway 78 Ramona, CA 92065",
+      "hours": "Friday through Sunday and Tuesdays 11am until Dusk",
+      "sells": "Fresh seasonal Produce and Fruit, Jams & Jellies, Pickles,  Eggs, Local Raw Honey - whipped and regular, Honey Sticks, Beef, Sourdough, Focaccia, Bagels and other fresh and sweet breads. Cookies, Brownies and cakes. Ice cream sandwiches, Jerkey, Granola, Olive Oil, Heirloom Garlic and knitted caps, mittens, and scarves.",
+      "phone": "7603156193",
+      "url": "https://Happy.Homestead.Ramona.Ca",
+      "tags": ["produce"],
+      "keep": true
+    },
+    {
+      "name": "Heartmamabrew",
+      "lat": 33.0392236,
+      "lng": -116.8707921,
+      "address": "416 12th st Ramona, CA 92065",
+      "hours": "Daily hours vary",
+      "sells": "Coffee, lemonade, matcha , dirty sodas",
+      "phone": "7604404279",
+      "instagram": "https://www.instagram.com/heartmamabrew/",
+      "facebook": "https://www.facebook.com/heartmamabrew",
+      "tags": ["produce"],
+      "hold": true
     },
     {
       "name": "Homestead Headquarters",
@@ -140,6 +170,28 @@
       "address": "15677 Mussey Grade Rd, Ramona, CA 92065"
     },
     {
+      "name": "Magnolia Ln Market",
+      "lat": 33.0516902,
+      "lng": -116.8452032,
+      "address": "130 Magnolia Ave, Ramona, CA 92065",
+      "tags": ["produce"],
+      "keep": true
+    },
+    {
+      "name": "Meyers Homestead",
+      "lat": 33.026124,
+      "lng": -116.865803,
+      "address": "1255 Hanson Lane Ramona, CA 92065",
+      "hours": "Open Sat &Sun 9am to 8pm. Occasionally on Mondays",
+      "sells": "Farm Fresh eggs, sourdough, baked goods, soy candles, fresh seasonal produce.",
+      "phone": "16196510591",
+      "url": "https://app.simplybread.com/meyershomestead/signup",
+      "instagram": "https://www.instagram.com/meyers_homestead/",
+      "facebook": "https://www.facebook.com/profile.php?id=61570817490129&mibextid=ZbWKwL",
+      "tags": ["produce"],
+      "keep": true
+    },
+    {
       "name": "Lil Patch of Heaven",
       "lat": 33.078541,
       "lng": -116.8368413,
@@ -147,6 +199,18 @@
       "hours": "Open: 8AM to 8PM  Daily",
       "phone": "(760) 814-4836",
       "url": "https://cbeene32.wixsite.com/lilpatchofheaven"
+    },
+    {
+      "name": "Little Farm Pets",
+      "lat": 33.016279,
+      "lng": -116.931177,
+      "address": "18453 Chablis Rd Ramona, CA 92065",
+      "sells": "Goat Milk Soaps",
+      "phone": "8589524350",
+      "url": "https://www.littlefarmpets.com",
+      "instagram": "https://www.instagram.com/littlefarm_pets/",
+      "tags": ["produce"],
+      "hold": true
     },
     {
       "name": "Mini Barn Market",
@@ -217,6 +281,44 @@
       "lng": -116.888004,
       "address": "1859 Montecito Rd, Ramona, CA 92065",
       "hours": "Open: 24-7"
+    },
+    {
+      "name": "Sophia's Sweet & Savory Kitchen",
+      "lat": 33.039415,
+      "lng": -116.861582,
+      "address": "814 8th Street Ramona, CA 92065",
+      "hours": "Currently Friday-Sunday 9am-9pm honor system",
+      "sells": "Seasonings, meat rubs, cookies, salted carmel, Candied Pecans",
+      "phone": "7604453658",
+      "instagram": "https://www.instagram.com/sophiassweetsavorykitchen/",
+      "facebook": "https://Sophia'sSweet&SavoryKitchen",
+      "tags": ["produce"],
+      "keep": true
+    },
+    {
+      "name": "The Coop Farm Stand",
+      "lat": 33.0106976,
+      "lng": -116.9059623,
+      "address": "3323 Dye rd Corner of Dye Rd and Lansdown Ramona, CA 92065",
+      "hours": "25/7 honor systems.",
+      "sells": "Seasonal baked goods, cookies, sourdough, seasoning",
+      "phone": "8584421891",
+      "instagram": "https://www.instagram.com/Instathe_coop_farm_stand/",
+      "tags": ["produce"],
+      "keep": true
+    },
+    {
+      "name": "Sweet Heart Farms",
+      "lat": 33.012514,
+      "lng": -116.865841,
+      "address": "2238 San Vicente Road Ramona, CA 92065",
+      "hours": "9am to 7pm daily",
+      "sells": "Sourdough, sourdough treats, tinctures, jams, syrups, herbs, dressings etc",
+      "phone": "+1 (858) 335-5369",
+      "instagram": "https://www.instagram.com/sweetheartfarmss/",
+      "facebook": "https://www.facebook.com/sweetheartfarms",
+      "tags": ["produce"],
+      "hold": true
     },
     {
       "name": "Tamales Jovita",
