@@ -76,3 +76,17 @@
   from = "/crawl2026"
   to = "/crawl2026/index.html"
   status = 200
+
+# The edge function that gates the lineup, and the crawl test, name the
+# unreleased stands. Publish is the repo root, so these stay off the public site.
+[[redirects]]
+  from = "/netlify/*"
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/js/crawl-logic.test.mjs"
+  to = "/404.html"
+  status = 404
+  force = true
