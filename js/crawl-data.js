@@ -38,10 +38,14 @@
   }
 
   function loadCrawl() {
-    return Promise.all([fetchJSON(CONFIG, 8000), loadStands()]).then(function (pair) {
+    var logic = root.CrawlLogic;
+    var q = logic && logic.lineupQuery ? logic.lineupQuery() : "";
+    return Promise.all([fetchJSON(CONFIG + q, 8000), loadStands()]).then(function (pair) {
       var config = pair[0] || {};
       var feed = pair[1];
-      var logic = root.CrawlLogic;
+      logic = root.CrawlLogic;
+      var preview = logic.previewBase && logic.previewBase();
+      if (!preview && !logic.standsRevealed(config)) config = logic.publicLineup(config);
       var result = logic.matchParticipants(feed.stands, config.participants || []);
       logic.applyHideHours(result.matched, config.hideHours);
       function startName(list) {

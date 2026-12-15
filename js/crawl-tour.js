@@ -682,7 +682,8 @@
   function ensureRouteCache() {
     if (state.routeCache) return Promise.resolve(state.routeCache);
     if (!state.routeCachePromise) {
-      state.routeCachePromise = fetch("/data/crawl-routes.json").then(function (r) {
+      var routeQuery = window.CrawlLogic && CrawlLogic.lineupQuery ? CrawlLogic.lineupQuery() : "";
+      state.routeCachePromise = fetch("/data/crawl-routes.json" + routeQuery).then(function (r) {
         if (!r.ok) throw new Error("routes");
         return r.json();
       }).then(function (data) {

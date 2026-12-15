@@ -113,9 +113,15 @@ for (let i = 0; i < pairs.length; i++) {
   await sleep(250);
 }
 
+const held = (config.participants || []).filter(function (p) { return p && p.hold && p.name; }).map(function (p) {
+  return L.slugify(p.name);
+});
 const out = {
-  note: "Precomputed driving legs for the Christmas Crawl. West pairs, east pairs, and Mini Barn Market to every other stand. Built by tools/cache-crawl-routes.mjs from the public driving server. Regenerate when the lineup changes. The page uses this file first and only calls a live router for a reroute or a leg that is not here.",
+  note: "Precomputed driving legs for the Christmas Crawl. West pairs, east pairs, and Mini Barn Market to every other stand. Built by tools/cache-crawl-routes.mjs from the public driving server. Regenerate when the lineup changes. The page uses this file first and only calls a live router for a reroute or a leg that is not here. held lists route slugs that stay off the public response until revealAt.",
   generated: new Date().toISOString().slice(0, 10),
+  revealAt: config.revealAt || "",
+  showStands: config.showStands === true,
+  held: held,
   routes: routes
 };
 writeFileSync(join(root, "data/crawl-routes.json"), JSON.stringify(out));

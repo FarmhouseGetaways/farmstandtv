@@ -109,6 +109,25 @@
     return norm(s.name) === want || slugify(s.name) === wantSlug;
   }
 
+  /* A pop-up that is not in the directory can carry its own pin.
+     Coordinates on the entry are used only when the feed has no stand
+     by that name. A shared Instagram handle is not a match in that case,
+     so the pin cannot land on a different stand. */
+  function placedStand(entry, bits) {
+    if (!entry || typeof entry !== "object") return null;
+    if (entry.lat == null || entry.lng == null || entry.lat === "" || entry.lng === "") return null;
+    var stand = saneStand({
+      name: bits.name,
+      address: String(entry.address || "").trim(),
+      lat: entry.lat,
+      lng: entry.lng,
+      hours: String(entry.hours || "").trim(),
+      sells: String(entry.sells || "").trim(),
+      phone: String(entry.phone || "").trim()
+    });
+    return located(stand) ? stand : null;
+  }
+
   function matchParticipants(stands, entries) {
     var pool = (stands || []).map(saneStand).filter(function (s) { return s && s.name; });
     var used = {};
@@ -118,6 +137,7 @@
       var bits = entryBits(entry);
       if (!bits.name && !bits.match && !bits.instagram) return;
       var labels = [bits.match, bits.name].filter(Boolean);
+      var placed = placedStand(entry, bits);
       var found = null;
       var i, j;
       for (i = 0; i < pool.length && !found; i++) {
@@ -127,7 +147,7 @@
         for (j = 0; j < labels.length; j++) {
           if (textHit(labels[j], s)) { found = s; break; }
         }
-        if (!found && bits.instagram) {
+        if (!found && bits.instagram && !placed) {
           var wantHandle = igHandle(bits.instagram);
           var handles = standHandles(s);
           for (j = 0; j < handles.length; j++) {
@@ -135,6 +155,7 @@
           }
         }
       }
+      if (!found && placed) found = placed;
       if (!found) {
         missing.push(bits.instagram ? { name: bits.name, instagram: bits.instagram } : bits.name);
       } else {
@@ -386,6 +407,54 @@
       var m = String(path).match(/\/crawl2026-preview-[a-z0-9]{8}/);
       return m ? m[0] : "";
     } catch (e) { return ""; }
+  }
+
+  function previewToken() {
+    var m = String(previewBase() || "").match(/preview-([a-z0-9]{8})/);
+    return m ? m[1] : "";
+  }
+
+  /* Added to the lineup and route requests from the private preview only.
+     The public pages fetch those files with no query. */
+  function lineupQuery() {
+    var token = previewToken();
+    return token ? "?preview=" + token : "";
+  }
+
+  /* Drops stands marked hold, and drops them from a written route order.
+     The public page and the public JSON use this until revealAt. */
+  function publicLineup(config) {
+    var src = config && typeof config === "object" ? config : {};
+    var copy = {};
+    var k;
+    for (k in src) if (Object.prototype.hasOwnProperty.call(src, k)) copy[k] = src[k];
+    var held = {};
+    var parts = [];
+    (src.participants || []).forEach(function (p) {
+      if (p && p.hold) {
+        if (p.name) held[String(p.name)] = 1;
+        return;
+      }
+      parts.push(p);
+    });
+    copy.participants = parts;
+    if (src.routes && typeof src.routes === "object") {
+      var routes = {};
+      var side;
+      for (side in src.routes) if (Object.prototype.hasOwnProperty.call(src.routes, side)) {
+        var spec = src.routes[side];
+        if (spec && typeof spec === "object" && Array.isArray(spec.order)) {
+          var next = {};
+          for (k in spec) if (Object.prototype.hasOwnProperty.call(spec, k)) next[k] = spec[k];
+          next.order = spec.order.filter(function (n) { return !held[String(n)]; });
+          routes[side] = next;
+        } else {
+          routes[side] = spec;
+        }
+      }
+      copy.routes = routes;
+    }
+    return copy;
   }
 
   /* Public coming-soon line. No stand count while the list is still shut. */
@@ -1582,6 +1651,9 @@
     stampInitials: stampInitials,
     telHref: telHref,
     previewBase: previewBase,
+    previewToken: previewToken,
+    lineupQuery: lineupQuery,
+    publicLineup: publicLineup,
     standCountLine: standCountLine,
     gateOpen: gateOpen,
     standsRevealed: standsRevealed,

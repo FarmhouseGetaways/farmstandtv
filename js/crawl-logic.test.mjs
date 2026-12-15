@@ -102,7 +102,7 @@ test("the crawl lineup matches stands we already have an address for", function 
   assert.match(config.date, /December 19 and 20/);
   assert.match(config.time, /9 AM/);
   assert.match(config.prizes, /#RamonaFarmStandCrawl/);
-  assert.equal(config.participants.length, 14);
+  assert.equal(config.participants.length, 21);
   assert.equal(config.firstStop, "mini-barn-market");
   assert.equal(config.showStands, false);
   assert.equal(config.revealAt, "2026-12-18T07:00:00-08:00");
@@ -130,12 +130,16 @@ test("the crawl lineup matches stands we already have an address for", function 
     { name: "Meyers Homestead", lat: 33.026124, lng: -116.9, instagram: "https://www.instagram.com/meyers_homestead/" }
   ];
   var found = L.matchParticipants(stands.concat(extra), config.participants);
-  assert.deepEqual(found.missing, []);
-  assert.equal(found.matched.length, 14);
+  assert.deepEqual(found.missing.map(function (m) { return m.name; }), [
+    "Little Farm Pets",
+    "Sweet Heart Farms",
+    "Heart Mama Brew"
+  ]);
+  assert.equal(found.matched.length, 18);
   found.matched.forEach(function (s) { assert.equal(L.located(s), true); });
-  assert.equal(found.matched[1].crawlName, "The Coop Farm Stand");
-  assert.equal(found.matched[1].name, "The Coop");
-  assert.equal(found.matched[1].logo, "/images/stands/the-coop-farm-stand.webp");
+  var coop = found.matched.filter(function (s) { return s.crawlName === "The Coop Farm Stand"; })[0];
+  assert.equal(coop.name, "The Coop");
+  assert.equal(coop.logo, "/images/stands/the-coop-farm-stand.webp");
   var barnLogo = found.matched.filter(function (s) { return s.name === "Mini Barn Market"; })[0];
   assert.equal(barnLogo.logo, "/images/stands/mini-barn-market.webp");
   var meyers = found.matched.filter(function (s) { return s.name === "Meyers Homestead"; })[0];
@@ -145,14 +149,56 @@ test("the crawl lineup matches stands we already have an address for", function 
   var happy = found.matched.filter(function (s) { return s.name === "Happy Homestead Farmstand"; })[0];
   assert.equal(happy.logo, "/images/stands/happy-homestead.webp");
   assert.equal(found.matched.filter(function (s) { return s.name === "California Farm Life"; })[0].logo, undefined);
-  assert.equal(found.matched[2].name, "Magnolia Ln Market");
+  var mag = found.matched.filter(function (s) { return s.crawlName === "Magnolia Lane Market"; })[0];
+  assert.equal(mag.name, "Magnolia Ln Market");
+  var lodge = found.matched.filter(function (s) { return s.crawlName === "The Lodge"; })[0];
+  assert.equal(lodge.address, "17753 Dos Picos Park Rd, Ramona, CA 92065");
+  assert.equal(lodge.lat, 32.996741);
+  assert.equal(lodge.lng, -116.945589);
+  assert.equal(lodge.hours, "Saturday and Sunday, December 19 and 20, 9 AM to 5 PM");
+  assert.equal(lodge.sells, "Pop-up stand");
+  assert.equal(lodge.logo, undefined);
+  assert.equal(lodge.stampName, "The Lodge");
+  var barnAddr = found.matched.filter(function (s) { return s.name === "Mini Barn Market"; })[0];
+  assert.ok(barnAddr.address.indexOf("Dos Picos") === -1);
+  ["Early Light Farms", "La Hacienda Farm Stand", "MMM Farmstand"].forEach(function (name) {
+    var s = found.matched.filter(function (row) { return row.name === name || row.crawlName === name; })[0];
+    assert.ok(s, name);
+    assert.equal(s.logo, undefined);
+    assert.equal(L.located(s), true);
+  });
+  var pub = L.publicLineup(config);
+  assert.equal(pub.participants.length, 14);
+  assert.equal(pub.routes.east.order[0], "Amor Mi Vida Farm");
+  assert.equal(pub.routes.east.order.length, 14);
+  var hidden = [
+    "Sweet Heart Farms", "Heart Mama Brew", "Heartmamabrew", "Early Light Farms",
+    "Little Farm Pets", "La Hacienda Farm Stand", "MMM Farm Stand", "MMM Farmstand",
+    "The Lodge", "17753 Dos Picos", "sweetheartfarmss", "heartmamabrew",
+    "earlylightfarms", "littlefarm_pets", "la_chispa_farm", "heathers_homesteading"
+  ];
+  var pubBlob = JSON.stringify(pub);
+  hidden.forEach(function (n) { assert.equal(pubBlob.indexOf(n), -1, n); });
+  assert.equal(JSON.stringify(config).indexOf("The Lodge") > -1, true);
+  var shared = L.matchParticipants(
+    [{ name: "Mini Barn Market", lat: 33.02, lng: -116.93, address: "barn road", instagram: "https://www.instagram.com/minibarnmarket/" }],
+    [
+      { name: "The Lodge", instagram: "minibarnmarket", lat: 32.996741, lng: -116.945589, address: "17753 Dos Picos Park Rd, Ramona, CA 92065", sells: "Pop-up stand" },
+      { name: "Mini Barn Market", instagram: "minibarnmarket" }
+    ]
+  );
+  assert.equal(shared.missing.length, 0);
+  assert.equal(shared.matched[0].address, "17753 Dos Picos Park Rd, Ramona, CA 92065");
+  assert.equal(shared.matched[0].name, "The Lodge");
+  assert.equal(shared.matched[1].address, "barn road");
+  assert.equal(shared.matched[1].name, "Mini Barn Market");
   var shuffled = found.matched.slice().reverse();
   var pinned = L.pinFirst(shuffled, "mini-barn-market");
   assert.equal(pinned[0].name, "Mini Barn Market");
   assert.equal(pinned[1].name, shuffled[0].name);
   var route = L.routeFromFirst(shuffled, "mini-barn-market");
   assert.equal(route[0].name, "Mini Barn Market");
-  assert.equal(route.length, 14);
+  assert.equal(route.length, found.matched.length);
   assert.equal(route.filter(function (s) { return s.name === "Mini Barn Market"; }).length, 1);
   assert.ok(config.hideHours.indexOf("mini-barn-market") !== -1);
   var barn = found.matched.filter(function (s) { return s.name === "Mini Barn Market"; })[0];
@@ -592,6 +638,16 @@ test("turn prompts, off-route rerouting, and arrival follow the leg", function (
 test("planned crawl legs are already saved, and a reroute waits its turn", function () {
   var config = JSON.parse(readFileSync(join(root, "data/crawl2026.json"), "utf8"));
   var cache = JSON.parse(readFileSync(join(root, "data/crawl-routes.json"), "utf8"));
+  assert.equal(cache.revealAt, config.revealAt);
+  assert.deepEqual((cache.held || []).slice().sort(), [
+    "early-light-farms",
+    "heart-mama-brew",
+    "la-hacienda-farm-stand",
+    "little-farm-pets",
+    "mmm-farm-stand",
+    "sweet-heart-farms",
+    "the-lodge"
+  ]);
   var westSlugs = config.participants.map(function (p) { return L.slugify(p.name); });
   var eastSlugs = config.routes.east.order.map(function (name) { return L.slugify(name); });
   function has(a, b) {
