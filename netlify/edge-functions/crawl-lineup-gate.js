@@ -65,6 +65,22 @@ function publicRoutes(data) {
   };
 }
 
+function publicStands(data) {
+  const copy = Object.assign({}, data);
+  copy.stands = (data.stands || []).filter((s) => !(s && s.hold));
+  return copy;
+}
+
+async function lineupOpen(origin) {
+  try {
+    const res = await fetch(new URL("/data/crawl2026.json", origin), { cache: "no-store" });
+    if (!res.ok) return false;
+    return revealed(await res.json());
+  } catch (e) {
+    return false;
+  }
+}
+
 function json(body) {
   return new Response(JSON.stringify(body), {
     headers: {
@@ -85,7 +101,9 @@ export default async (req, context) => {
     return json({});
   }
   const routesFile = url.pathname.endsWith("/crawl-routes.json");
-  if (openFor(url, data)) {
+  const standsFile = url.pathname.endsWith("/stands.json");
+  const open = standsFile ? (url.searchParams.get("preview") === PREVIEW || await lineupOpen(url.origin)) : openFor(url, data);
+  if (open) {
     if (routesFile) {
       const full = Object.assign({}, data);
       delete full.held;
@@ -93,9 +111,10 @@ export default async (req, context) => {
     }
     return json(data);
   }
+  if (standsFile) return json(publicStands(data));
   return json(routesFile ? publicRoutes(data) : publicLineup(data));
 };
 
 export const config = {
-  path: ["/data/crawl2026.json", "/data/crawl-routes.json"]
+  path: ["/data/crawl2026.json", "/data/crawl-routes.json", "/data/stands.json"]
 };

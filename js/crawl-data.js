@@ -27,11 +27,15 @@
   }
 
   function loadStands() {
+    var q = "";
+    try {
+      q = root.CrawlLogic && root.CrawlLogic.lineupQuery ? root.CrawlLogic.lineupQuery() : "";
+    } catch (e) { q = ""; }
     return fetchJSON(LIVE, 8000).then(function (d) {
       if (d && d.stands && d.stands.length) return { stands: d.stands, source: "live" };
       throw new Error("empty");
     }).catch(function () {
-      return fetchJSON(FALLBACK, 8000).then(function (d) {
+      return fetchJSON(FALLBACK + q, 8000).then(function (d) {
         return { stands: (d && d.stands) || [], source: "fallback" };
       });
     });

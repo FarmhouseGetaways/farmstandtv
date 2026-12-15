@@ -130,15 +130,30 @@ test("the crawl lineup matches stands we already have an address for", function 
     { name: "Meyers Homestead", lat: 33.026124, lng: -116.9, instagram: "https://www.instagram.com/meyers_homestead/" }
   ];
   var found = L.matchParticipants(stands.concat(extra), config.participants);
-  assert.deepEqual(found.missing.map(function (m) { return m.name; }), [
-    "Little Farm Pets",
-    "Sweet Heart Farms",
-    "Heart Mama Brew"
-  ]);
-  assert.equal(found.matched.length, 18);
+  assert.deepEqual(found.missing, []);
+  assert.equal(found.matched.length, 21);
+  var pets = found.matched.filter(function (s) { return s.name === "Little Farm Pets"; })[0];
+  assert.equal(pets.address, "18453 Chablis Rd Ramona, CA 92065");
+  assert.equal(pets.lat, 33.016279);
+  assert.equal(pets.lng, -116.931177);
+  assert.equal(pets.sells, "Goat Milk Soaps");
+  assert.equal(pets.hours, undefined);
+  var brew = found.matched.filter(function (s) { return s.name === "Heartmamabrew"; })[0];
+  assert.equal(brew.crawlName, "Heart Mama Brew");
+  assert.equal(brew.address, "416 12th st Ramona, CA 92065");
+  assert.equal(brew.hours, "Daily hours vary");
+  assert.equal(brew.sells, "Coffee, lemonade, matcha , dirty sodas");
+  var sweet = found.matched.filter(function (s) { return s.name === "Sweet Heart Farms"; })[0];
+  assert.equal(sweet.address, "2238 San Vicente Road Ramona, CA 92065");
+  assert.equal(sweet.hours, "9am to 7pm daily");
+  assert.equal(sweet.sells, "Sourdough, sourdough treats, tinctures, jams, syrups, herbs, dressings etc");
+  var pubDir = stands.filter(function (s) { return !s.hold; });
+  ["Little Farm Pets", "Heartmamabrew", "Sweet Heart Farms"].forEach(function (name) {
+    assert.equal(pubDir.some(function (s) { return s.name === name; }), false, name);
+  });
   found.matched.forEach(function (s) { assert.equal(L.located(s), true); });
   var coop = found.matched.filter(function (s) { return s.crawlName === "The Coop Farm Stand"; })[0];
-  assert.equal(coop.name, "The Coop");
+  assert.equal(coop.name, "The Coop Farm Stand");
   assert.equal(coop.logo, "/images/stands/the-coop-farm-stand.webp");
   var barnLogo = found.matched.filter(function (s) { return s.name === "Mini Barn Market"; })[0];
   assert.equal(barnLogo.logo, "/images/stands/mini-barn-market.webp");
