@@ -42,7 +42,7 @@
     { "name": "Mini Barn Market", "instagram": "minibarnmarket", "logo": "/images/stands/mini-barn-market.webp" },
     { "name": "Little Farm Pets", "instagram": "littlefarm_pets", "stampName": "Little Farm Pets", "hold": true },
     { "name": "Indian Iron Farms", "instagram": "indianironfarms", "logo": "/images/stands/indian-iron-farms.webp" },
-    { "name": "The Lodge", "stampName": "The Lodge", "hold": true, "address": "17753 Dos Picos Park Rd, Ramona, CA 92065", "lat": 32.996741, "lng": -116.945589, "hours": "Saturday and Sunday, December 19 and 20, 9 AM to 5 PM", "sells": "Pop-up stand" },
+    { "name": "The Lodge", "stampName": "The Lodge", "hold": true, "address": "17753 Dos Picos Park Rd, Ramona, CA 92065", "lat": 32.996741, "lng": -116.945589, "hours": "Saturday and Sunday, December 19 and 20, 9 AM to 5 PM", "sells": "Farm stand" },
     { "name": "MMM Farm Stand", "match": "MMM Farmstand", "instagram": "heathers_homesteading", "stampName": "MMM Farmstand", "hold": true },
     { "name": "Sweet Heart Farms", "instagram": "sweetheartfarmss", "stampName": "Sweet Heart Farms", "hold": true },
     { "name": "The Coop Farm Stand", "match": "The Coop", "instagram": "the_coop_farm_stand_", "logo": "/images/stands/the-coop-farm-stand.webp" },

@@ -171,7 +171,7 @@ test("the crawl lineup matches stands we already have an address for", function 
   assert.equal(lodge.lat, 32.996741);
   assert.equal(lodge.lng, -116.945589);
   assert.equal(lodge.hours, "Saturday and Sunday, December 19 and 20, 9 AM to 5 PM");
-  assert.equal(lodge.sells, "Pop-up stand");
+  assert.equal(lodge.sells, "Farm stand");
   assert.equal(lodge.logo, undefined);
   assert.equal(lodge.stampName, "The Lodge");
   var barnAddr = found.matched.filter(function (s) { return s.name === "Mini Barn Market"; })[0];
@@ -198,7 +198,7 @@ test("the crawl lineup matches stands we already have an address for", function 
   var shared = L.matchParticipants(
     [{ name: "Mini Barn Market", lat: 33.02, lng: -116.93, address: "barn road", instagram: "https://www.instagram.com/minibarnmarket/" }],
     [
-      { name: "The Lodge", instagram: "minibarnmarket", lat: 32.996741, lng: -116.945589, address: "17753 Dos Picos Park Rd, Ramona, CA 92065", sells: "Pop-up stand" },
+      { name: "The Lodge", instagram: "minibarnmarket", lat: 32.996741, lng: -116.945589, address: "17753 Dos Picos Park Rd, Ramona, CA 92065", sells: "Farm stand" },
       { name: "Mini Barn Market", instagram: "minibarnmarket" }
     ]
   );
