@@ -610,7 +610,12 @@
       nav: change.nav != null ? !!change.nav : !!base.nav,
       voice: change.voice != null ? change.voice !== false : base.voice !== false,
       day: change.day != null ? change.day : (base.day || ""),
-      welcomed: change.welcomed != null ? !!change.welcomed : !!base.welcomed
+      welcomed: change.welcomed != null ? !!change.welcomed : !!base.welcomed,
+      startedAt: change.startedAt != null ? change.startedAt : (base.startedAt || 0),
+      endedAt: change.endedAt != null ? change.endedAt : (base.endedAt || 0),
+      milesM: change.milesM != null ? change.milesM : (base.milesM || 0),
+      visitOrder: change.visitOrder != null ? change.visitOrder : (base.visitOrder || []),
+      ended: change.ended != null ? !!change.ended : !!base.ended
     };
   }
 
@@ -1352,6 +1357,69 @@
     return "Merry Christmas! You collected " + stamped + " stamps.";
   }
 
+  /* Headline for the recap. "Every stamp" only when the tour was finished.
+     An early ending names how many stamps they collected. */
+  function summaryHeadline(visited, finishedAll) {
+    visited = visited || 0;
+    if (!visited) return "Merry Christmas! Thanks for crawling with us.";
+    if (finishedAll) return "Merry Christmas! You collected every stamp.";
+    if (visited === 1) return "Merry Christmas! You collected 1 stamp.";
+    return "Merry Christmas! You collected " + visited + " stamps.";
+  }
+
+  function formatCrawlDuration(ms) {
+    if (ms == null || !isFinite(ms) || ms < 60000) return "Less than a minute";
+    var mins = Math.round(ms / 60000);
+    var h = Math.floor(mins / 60);
+    var m = mins % 60;
+    if (!h) return m + " min";
+    if (!m) return h + " hr";
+    return h + " hr " + m + " min";
+  }
+
+  function formatCrawlMiles(meters) {
+    var miles = meters > 0 && isFinite(meters) ? meters / 1609.344 : 0;
+    return miles.toFixed(1) + " mi";
+  }
+
+  function crawlRank(n) {
+    n = n || 0;
+    if (n >= 6) return "Farm Stand Legend";
+    if (n >= 3) return "Ramona Trailblazer";
+    if (n >= 1) return "Christmas Crawl Explorer";
+    return "";
+  }
+
+  function crawlPace(visited, ms) {
+    if (!visited || !ms || ms < 15 * 60000) return "";
+    var per = visited / (ms / 3600000);
+    var n = Math.max(1, Math.round(per));
+    return "About " + n + (n === 1 ? " stop" : " stops") + " an hour";
+  }
+
+  function crawlRecap(info) {
+    info = info || {};
+    var names = info.names || [];
+    var lines = [summaryHeadline(names.length, !!info.finishedAll)];
+    var rank = crawlRank(names.length);
+    if (rank) lines.push(rank);
+    if (names.length) {
+      lines.push("");
+      lines.push("Stands visited");
+      names.forEach(function (n) { lines.push("- " + n); });
+    }
+    lines.push("");
+    lines.push("Time on the crawl: " + formatCrawlDuration(info.ms));
+    lines.push("Miles traveled: " + formatCrawlMiles(info.meters));
+    if (info.side) lines.push("Started on the " + info.side + " side");
+    if (info.first) lines.push("First stop: " + info.first);
+    if (info.last && info.last !== info.first) lines.push("Last stop: " + info.last);
+    if (info.pace) lines.push(info.pace);
+    lines.push("");
+    lines.push("https://farmstand.tv/crawl2026");
+    return lines.join("\n");
+  }
+
   function headingLine(standName, seconds) {
     var name = String(standName || "").trim() || "the next stop";
     var line = "Heading to " + name;
@@ -2059,6 +2127,12 @@
     welcomeLine: welcomeLine,
     headingLine: headingLine,
     finishLine: finishLine,
+    summaryHeadline: summaryHeadline,
+    formatCrawlDuration: formatCrawlDuration,
+    formatCrawlMiles: formatCrawlMiles,
+    crawlRank: crawlRank,
+    crawlPace: crawlPace,
+    crawlRecap: crawlRecap,
     pacificDay: pacificDay,
     arrivalLine: arrivalLine,
     stampSpeech: stampSpeech,

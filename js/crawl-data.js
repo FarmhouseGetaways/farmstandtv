@@ -70,6 +70,7 @@
         showStands: config.showStands === true,
         revealAt: config.revealAt || "",
         tourOpensAt: config.tourOpensAt || "",
+        lineup: config.participants || [],
         participantCount: (config.participants || []).length,
         source: feed.source,
         orders: { west: west, east: east },

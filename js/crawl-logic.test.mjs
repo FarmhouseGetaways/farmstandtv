@@ -408,6 +408,26 @@ test("sitting still does not expire the tour, and the status leaves the start li
   assert.equal(L.finishLine(3, 2), "Merry Christmas! You collected 3 stamps.");
   assert.equal(L.finishLine(1, 1), "Merry Christmas! You collected 1 stamp.");
   assert.equal(L.finishLine(0, 14), "Merry Christmas! Thanks for crawling with us.");
+  assert.equal(L.summaryHeadline(0, false), "Merry Christmas! Thanks for crawling with us.");
+  assert.equal(L.summaryHeadline(2, false), "Merry Christmas! You collected 2 stamps.");
+  assert.equal(L.formatCrawlDuration(12 * 60000), "12 min");
+  assert.equal(L.formatCrawlDuration(102 * 60000), "1 hr 42 min");
+  assert.equal(L.formatCrawlMiles(0), "0.0 mi");
+  assert.equal(L.crawlRank(0), "");
+  assert.equal(L.crawlRank(2), "Christmas Crawl Explorer");
+  assert.equal(L.crawlRank(4), "Ramona Trailblazer");
+  assert.equal(L.crawlRank(8), "Farm Stand Legend");
+  var recap = L.crawlRecap({
+    names: ["Mini Barn Market"],
+    ms: 12 * 60000,
+    meters: 0,
+    side: "West",
+    first: "Mini Barn Market",
+    finishedAll: false
+  });
+  assert.match(recap, /1 stamp/);
+  assert.equal(recap.indexOf("self-guided"), -1);
+  assert.equal(/\d+ stands/.test(recap), false);
 });
 
 function FakeGeo() {
