@@ -91,3 +91,17 @@ usage — and live in no repository.
   estate-wide; see the root `farmhousegetaways/CLAUDE.md` for the incident.
 - `/images/logo-red.png` and `/images/logo-tan.png` are referenced somewhere
   and 404 — they belong to Mini Barn Market and pre-date the repo.
+- **The crawl voice is recorded audio, not `speechSynthesis`.**
+  `tools/build-nav-voice.mjs` writes `audio/nav/<id>.mp3` and
+  `data/nav-voice.json`. The id is a hash of the line, so a filename
+  never spells a stand. The public manifest lists only clips that are
+  already public. Clips for stands still marked `hold` are named only
+  inside `netlify/edge-functions/crawl-voice-gate.js`, which answers
+  the same 404 for those and for any unknown id until `revealAt`
+  (the private preview query still plays them). Do not put a `held`
+  list back in the public JSON. `js/crawl-tour.js` unlocks an `AudioContext`
+  on a real tap, and a tour that starts from `?start=1` shows
+  "Tap to turn on voice" until that tap. Clips then play in order, and
+  mute stops the one that is playing. Do not point the tour back at
+  `speechSynthesis`. Regenerate the clips when the spoken lines or the
+  saved routes change; do not hand-edit the mp3s or the manifest.

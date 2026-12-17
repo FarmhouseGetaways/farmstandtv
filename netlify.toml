@@ -2,6 +2,18 @@
 [build]
   publish = "."
 
+# Nav clips are content-addressed. Held clips are answered by the edge
+# gate, which sets its own no-store 404 until reveal.
+[[headers]]
+  for = "/audio/nav/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/data/nav-voice.json"
+  [headers.values]
+    Cache-Control = "public, max-age=300"
+
 # submission-created.mjs runs after every verified form submission and pushes
 # an alert to a phone. Without this block the function is not built and the
 # alerts silently stop.

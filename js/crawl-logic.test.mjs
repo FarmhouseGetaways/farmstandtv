@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -856,4 +857,286 @@ test("the host speaks from the tap, and only mentions goods we actually have", f
   assert.equal(heard, false);
   speaker.held()[0].onstart();
   assert.equal(heard, true);
+});
+
+test("neural clips cover the real cues and drop an unknown street", function () {
+  assert.equal(L.voiceClipId("Turn left."), L.voiceClipId("  Turn   left. "));
+  assert.notEqual(L.voiceClipId("Turn left."), L.voiceClipId("Turn right."));
+  assert.match(L.voiceClipId("Turn left."), /^[0-9a-f]{16}$/);
+  assert.equal(L.voiceLineAllowed("a self-guided drive"), false);
+  assert.equal(L.voiceLineAllowed("Turn left onto Main Street."), true);
+  assert.equal(L.stampSpeech("", null).indexOf("self-guided"), -1);
+
+  function catalog(lines) {
+    var has = {};
+    lines.forEach(function (line) { has[L.voiceClipId(line)] = 1; });
+    return function (id) { return !!has[id]; };
+  }
+
+  var welcome = L.welcomeLine("Mini Barn Market", 3200);
+  var exact = catalog([welcome]);
+  assert.deepEqual(L.planVoice(welcome, exact), [welcome]);
+
+  var split = catalog([
+    "Welcome to the Ramona Farm Stand Christmas Crawl! Your first stop is Mini Barn Market.",
+    "About 2 miles away. Let's go!"
+  ]);
+  assert.deepEqual(L.planVoice(welcome, split), [
+    "Welcome to the Ramona Farm Stand Christmas Crawl! Your first stop is Mini Barn Market.",
+    "About 2 miles away. Let's go!"
+  ]);
+
+  var unknownName = catalog([
+    "Welcome to the Ramona Farm Stand Christmas Crawl! Your first stop is the next stop. Let's go!"
+  ]);
+  assert.deepEqual(L.planVoice(L.welcomeLine("Not A Real Stand", null), unknownName), [
+    "Welcome to the Ramona Farm Stand Christmas Crawl! Your first stop is the next stop. Let's go!"
+  ]);
+
+  var turns = catalog([
+    "In about 500 feet, turn right.",
+    "Turn right.",
+    "Turn left.",
+    "In about half a mile, bear left."
+  ]);
+  assert.deepEqual(L.planVoice("In about 500 feet, turn right onto Nowhere Road.", turns), [
+    "In about 500 feet, turn right."
+  ]);
+  assert.deepEqual(L.planVoice("Turn left onto Nowhere Road.", turns), ["Turn left."]);
+  assert.deepEqual(L.planVoice("In about half a mile, bear left onto Nowhere Road.", turns), [
+    "In about half a mile, bear left."
+  ]);
+  L.planVoice("In about 500 feet, turn right onto Nowhere Road.", turns).forEach(function (line) {
+    assert.equal(turns(L.voiceClipId(line)), true);
+    assert.equal(line.indexOf("Nowhere"), -1);
+  });
+  assert.deepEqual(L.planVoice("Totally unknown sentence.", turns), []);
+
+  var arrive = catalog([
+    "You've arrived at Wild Hearts Bakery! Enjoy your visit!",
+    "You've arrived at this stand! Enjoy your visit!"
+  ]);
+  assert.deepEqual(
+    L.planVoice("You've arrived at Wild Hearts Bakery! They've got bread and pies.", arrive),
+    ["You've arrived at Wild Hearts Bakery! Enjoy your visit!"]
+  );
+  assert.equal(
+    L.planVoice("You've arrived at Wild Hearts Bakery! They've got bread and pies.", arrive).join(" ").indexOf("bread"),
+    -1
+  );
+
+  var stamp = catalog([
+    "Stamped! Next up is Mini Barn Market.",
+    "About 4 minutes."
+  ]);
+  assert.deepEqual(L.planVoice(L.stampSpeech("Mini Barn Market", 240), stamp), [
+    "Stamped! Next up is Mini Barn Market.",
+    "About 4 minutes."
+  ]);
+
+  var route = {
+    meters: 2000,
+    seconds: 240,
+    standName: "The Coop Farm Stand",
+    steps: [
+      { type: "depart", modifier: "", name: "Whirlwind Lane", bearing: 90, distance: 1600, startM: 0, endM: 1600 },
+      { type: "turn", modifier: "left", name: "Dye Road", bearing: 0, distance: 400, startM: 1600, endM: 2000 },
+      { type: "arrive", modifier: "", name: "", bearing: null, distance: 0, startM: 2000, endM: 2000 }
+    ]
+  };
+  var cues = L.legVoiceLines(route);
+  assert.ok(cues.indexOf("Head east on Whirlwind Lane.") >= 0);
+  assert.ok(cues.indexOf("Turn left onto Dye Road.") >= 0);
+  assert.ok(cues.indexOf("In about 500 feet, turn left onto Dye Road.") >= 0);
+  assert.ok(cues.indexOf("In about half a mile, turn left onto Dye Road.") >= 0);
+  assert.ok(cues.indexOf("You've arrived at The Coop Farm Stand! Enjoy your visit!") >= 0);
+  cues.forEach(function (line) { assert.equal(L.voiceLineAllowed(line), true); });
+});
+
+test("the clip queue unlocks on the tap, paces the next line, and mute stops it", function () {
+  var events = [];
+  var timers = [];
+  var seq = 0;
+  var live = null;
+  function later(fn, ms) {
+    var id = ++seq;
+    timers.push({ id: id, fn: fn, ms: ms });
+    return id;
+  }
+  function drop(id) {
+    timers = timers.filter(function (t) { return t.id !== id; });
+  }
+  function fire() {
+    var t = timers.shift();
+    if (t) t.fn();
+  }
+  var speaker = L.createClipSpeaker({
+    gapMs: 170,
+    plan: function (text) {
+      if (text === "pair") return ["one", "two"];
+      return text ? [text] : [];
+    },
+    setTimeout: later,
+    clearTimeout: drop,
+    unlock: function () { events.push("unlock"); },
+    stop: function () { events.push("stop"); if (live) live.killed = true; },
+    play: function (text, ev) {
+      events.push("play:" + text + (ev.gesture ? ":gesture" : ""));
+      if (text === "blocked") return false;
+      live = { killed: false, end: ev.onEnd, start: ev.onStart };
+      ev.onStart();
+      return true;
+    },
+    onStart: function () { events.push("started"); },
+    onNeedTap: function () { events.push("need-tap"); }
+  });
+
+  speaker.speak("pair", { gesture: true });
+  assert.ok(events.indexOf("unlock") >= 0);
+  assert.ok(events.indexOf("unlock") < events.indexOf("play:one:gesture"));
+  assert.ok(events.indexOf("started") > events.indexOf("play:one:gesture"));
+  assert.equal(timers.length, 0);
+  live.end();
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].ms, 170);
+  speaker.cancel();
+  assert.ok(events.indexOf("stop") >= 0);
+  assert.equal(timers.length, 0);
+  var plays = events.filter(function (e) { return e.indexOf("play:") === 0; });
+  assert.deepEqual(plays, ["play:one:gesture"]);
+
+  events.length = 0;
+  speaker.speak("keep", { gesture: true });
+  speaker.speak("next");
+  assert.deepEqual(events.filter(function (e) { return e.indexOf("play:") === 0; }), ["play:keep:gesture"]);
+  live.end();
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].ms, 170);
+  fire();
+  assert.ok(events.indexOf("play:next") >= 0);
+
+  events.length = 0;
+  speaker.speak("blocked", { gesture: true });
+  assert.ok(events.indexOf("need-tap") >= 0);
+  assert.equal(events.filter(function (e) { return e.indexOf("play:") === 0; }).length, 1);
+});
+
+test("a suspended context keeps the welcome line and asks for a tap", function () {
+  var events = [];
+  var plays = 0;
+  var speaker = L.createClipSpeaker({
+    plan: function (text) { return [text]; },
+    setTimeout: function () { return 1; },
+    clearTimeout: function () {},
+    unlock: function () { events.push("unlock"); },
+    stop: function () { events.push("stop"); },
+    play: function (text, ev) {
+      plays += 1;
+      events.push("play:" + text);
+      if (plays === 1) {
+        ev.onBlocked();
+        return true;
+      }
+      ev.onStart();
+      return true;
+    },
+    onStart: function () { events.push("started"); },
+    onNeedTap: function () { events.push("need-tap"); }
+  });
+  speaker.speak("Welcome.", { gesture: true });
+  assert.ok(events.indexOf("need-tap") >= 0);
+  assert.equal(events.indexOf("started"), -1);
+  assert.equal(speaker.pending(), "Welcome.");
+  events.length = 0;
+  assert.equal(speaker.retry(), true);
+  assert.ok(events.indexOf("unlock") < events.indexOf("play:Welcome."));
+  assert.ok(events.indexOf("started") >= 0);
+  assert.equal(speaker.pending(), null);
+});
+
+test("recorded nav audio is real, lightweight, and does not name held stands", function () {
+  var hidden = [
+    "Sweet Heart Farms", "Heart Mama Brew", "Heartmamabrew", "Early Light Farms",
+    "Little Farm Pets", "La Hacienda Farm Stand", "MMM Farm Stand", "MMM Farmstand",
+    "The Lodge", "17753 Dos Picos", "sweetheartfarmss", "heartmamabrew"
+  ];
+  var manifestPath = join(root, "data/nav-voice.json");
+  var manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  var gate = readFileSync(join(root, "netlify/edge-functions/crawl-voice-gate.js"), "utf8");
+  var logic = readFileSync(join(root, "js/crawl-logic.js"), "utf8");
+  var tour = readFileSync(join(root, "js/crawl-tour.js"), "utf8");
+  var builder = readFileSync(join(root, "tools/build-nav-voice.mjs"), "utf8");
+  var speakerPy = readFileSync(join(root, "tools/speak-nav-voice.py"), "utf8");
+  var mapHtml = readFileSync(join(root, "crawl2026/map.html"), "utf8");
+  var files = readdirSync(join(root, "audio/nav")).filter(function (name) { return /\.mp3$/i.test(name); });
+  var publicText = [
+    JSON.stringify(manifest), gate, logic, tour, builder, speakerPy, mapHtml, files.join("\n")
+  ].join("\n");
+  hidden.forEach(function (name) {
+    assert.equal(publicText.indexOf(name), -1, name);
+  });
+  assert.equal(manifest.voice, "en-US-AvaMultilingualNeural");
+  assert.equal(logic.indexOf("speechSynthesis"), -1);
+  assert.equal(tour.indexOf("speechSynthesis"), -1);
+
+  assert.equal(Object.prototype.hasOwnProperty.call(manifest, "held"), false);
+  var welcome = L.welcomeLine("Mini Barn Market", null);
+  var wid = L.voiceClipId(welcome);
+  assert.ok(manifest.clips[wid] > 400);
+  var secret = L.welcomeLine("Sweet Heart Farms", null);
+  var sid = L.voiceClipId(secret);
+  assert.equal(manifest.clips[sid], undefined);
+  assert.ok(gate.indexOf('"' + sid + '"') >= 0);
+  assert.equal(JSON.stringify(manifest).indexOf(sid), -1);
+  assert.equal(JSON.stringify(manifest).indexOf("Sweet Heart Farms"), -1);
+  var gateIds = [];
+  var block = gate.split("nav-voice-held:start")[1].split("nav-voice-held:end")[0];
+  block.replace(/"([0-9a-f]{16})"/g, function (_, id) { gateIds.push(id); });
+  assert.ok(gateIds.length > 50);
+  var manifestText = JSON.stringify(manifest);
+  gateIds.forEach(function (id) {
+    assert.equal(manifest.clips[id], undefined, id);
+    assert.equal(manifestText.indexOf(id), -1, id);
+    assert.ok(statSync(join(root, "audio/nav", id + ".mp3")).size > 700);
+  });
+
+  var ids = Object.keys(manifest.clips);
+  assert.equal(files.length, ids.length + gateIds.length);
+  assert.ok(ids.length > 400);
+  var total = 0;
+  ids.forEach(function (id) {
+    assert.match(id, /^[0-9a-f]{16}$/);
+    var file = join(root, "audio/nav", id + ".mp3");
+    var size = statSync(file).size;
+    assert.ok(size > 700, id);
+    total += size;
+    var head = readFileSync(file).subarray(0, 4);
+    var sync = head[0] === 0xff && (head[1] & 0xe0) === 0xe0;
+    assert.equal(sync, true, id);
+    var blob = readFileSync(file).toString("latin1");
+    hidden.forEach(function (name) {
+      assert.equal(blob.indexOf(name), -1, id + " " + name);
+    });
+  });
+  assert.ok(total < 24 * 1024 * 1024, "audio is " + total + " bytes");
+
+  function ff(args) {
+    return spawnSync("ffmpeg", args, { encoding: "utf8" });
+  }
+  var welcomeDecode = ff(["-v", "error", "-i", join(root, "audio/nav", wid + ".mp3"), "-f", "null", "-"]);
+  assert.equal(welcomeDecode.status, 0, welcomeDecode.stderr);
+  var secretDecode = ff(["-v", "error", "-i", join(root, "audio/nav", sid + ".mp3"), "-f", "null", "-"]);
+  assert.equal(secretDecode.status, 0, secretDecode.stderr);
+  var volumeRun = ff(["-v", "info", "-i", join(root, "audio/nav", wid + ".mp3"), "-af", "volumedetect", "-f", "null", "-"]);
+  var volume = (volumeRun.stdout || "") + (volumeRun.stderr || "");
+  var mean = volume.match(/mean_volume:\s*(-?\d+(?:\.\d+)?) dB/);
+  assert.ok(mean, volume);
+  assert.ok(Number(mean[1]) > -40, mean[1]);
+
+  var planned = L.planVoice(welcome, function (id) { return manifest.clips[id] != null; });
+  assert.deepEqual(planned, [welcome]);
+  var offRoute = L.planVoice("In about 500 feet, turn right onto Nowhere Road.", function (id) {
+    return manifest.clips[id] != null;
+  });
+  assert.deepEqual(offRoute, ["In about 500 feet, turn right."]);
 });
