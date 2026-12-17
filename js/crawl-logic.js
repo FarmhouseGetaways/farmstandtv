@@ -1405,6 +1405,408 @@
     return "Stamped! Next up is " + name + ".";
   }
 
+  /* Spoken lines are pre-recorded neural clips, named by this id.
+     The id is opaque on purpose: a stand that is still held back must
+     not show up in a filename or a manifest. Same text always hashes
+     the same, including a double space. */
+  function voiceText(text) {
+    return String(text == null ? "" : text).replace(/\s+/g, " ").trim();
+  }
+
+  function voiceClipId(text) {
+    var s = voiceText(text);
+    var h1 = 0x811c9dc5;
+    var h2 = 0x9e3779b9;
+    var i, c;
+    for (i = 0; i < s.length; i++) {
+      c = s.charCodeAt(i);
+      h1 ^= c;
+      h1 = Math.imul(h1, 0x01000193);
+      h2 ^= (c + i) & 0xffff;
+      h2 = Math.imul(h2, 0x01000193);
+    }
+    function hex(n) {
+      return ("00000000" + (n >>> 0).toString(16)).slice(-8);
+    }
+    return hex(h1) + hex(h2);
+  }
+
+  /* A line we will not record and will not speak. House numbers,
+     the old robot phrase, and a personal name stay out of the audio. */
+  function voiceLineAllowed(text) {
+    var s = String(text || "");
+    if (/self-guided/i.test(s)) return false;
+    if (/red barn/i.test(s)) return false;
+    if (/handlebar/i.test(s)) return false;
+    if (/\bCory\b/.test(s)) return false;
+    if (/17054|17753/.test(s)) return false;
+    if (/\d{7,}/.test(s)) return false;
+    return true;
+  }
+
+  function voiceHas(has, text) {
+    if (!text) return false;
+    var id = voiceClipId(text);
+    if (typeof has === "function") return !!has(id);
+    if (has && typeof has.has === "function" && has.has(id)) return true;
+    if (has && typeof has === "object" && has[id] != null) return true;
+    return false;
+  }
+
+  function firstCovered(options, has) {
+    var i, j, opt;
+    for (i = 0; i < options.length; i++) {
+      opt = options[i];
+      if (!opt || !opt.length) continue;
+      for (j = 0; j < opt.length; j++) {
+        if (!voiceHas(has, opt[j])) break;
+      }
+      if (j === opt.length) return opt.slice();
+    }
+    return [];
+  }
+
+  function stripRoad(clause) {
+    var s = String(clause || "");
+    if (/^continue on /i.test(s)) return "continue";
+    return s.replace(/ onto .+$/i, "");
+  }
+
+  /* Prefer one recorded sentence. If that clip was never made, speak
+     the same cue from clips we do have and leave an unknown street or
+     stand name out. Never returns text that is not already a clip. */
+  function planVoice(text, has) {
+    var line = voiceText(text);
+    if (!line) return [];
+    if (!voiceLineAllowed(line)) return [];
+    if (voiceHas(has, line)) return [line];
+    var m, bare, cap, opts;
+
+    m = line.match(/^(Welcome to the Ramona Farm Stand Christmas Crawl! Your first stop is .+?), about (.+?) away\. Let's go!$/);
+    if (m) {
+      return firstCovered([
+        [m[1] + ".", "About " + m[2] + " away. Let's go!"],
+        ["Welcome to the Ramona Farm Stand Christmas Crawl! Your first stop is the next stop.", "About " + m[2] + " away. Let's go!"],
+        ["Welcome to the Ramona Farm Stand Christmas Crawl! Your first stop is the first stop.", "About " + m[2] + " away. Let's go!"]
+      ], has);
+    }
+
+    m = line.match(/^Heading to (.+), about (\d+ minutes?)\.$/);
+    if (m) {
+      return firstCovered([
+        ["Heading to " + m[1] + ".", "About " + m[2] + "."],
+        ["Heading to the next stop.", "About " + m[2] + "."],
+        ["Heading to " + m[1] + "."],
+        ["Heading to the next stop."]
+      ], has);
+    }
+
+    m = line.match(/^Stamped! Next up is (.+), about (\d+ minutes?)\.$/);
+    if (m) {
+      return firstCovered([
+        ["Stamped! Next up is " + m[1] + ".", "About " + m[2] + "."],
+        ["Stamped! Next up is the next stop.", "About " + m[2] + "."],
+        ["Stamped! Next up is " + m[1] + "."],
+        ["Stamped! Next up is the next stop."]
+      ], has);
+    }
+
+    m = line.match(/^Voice on\. Next up is (.+), about (.+?) away\.$/);
+    if (m) {
+      return firstCovered([
+        ["Voice on. Next up is " + m[1] + ".", "About " + m[2] + " away."],
+        ["Voice on. Next up is the next stop.", "About " + m[2] + " away."],
+        ["Voice on. Next up is " + m[1] + "."],
+        ["Voice on. Next up is the next stop."]
+      ], has);
+    }
+
+    m = line.match(/^You've arrived at (.+)! (?!Enjoy your visit!$)(.+)$/);
+    if (m) {
+      return firstCovered([
+        ["You've arrived at " + m[1] + "! Enjoy your visit!"],
+        ["You've arrived at this stand! Enjoy your visit!"]
+      ], has);
+    }
+
+    m = line.match(/^(In about half a mile|In about 500 feet), (.+)\.$/);
+    if (m) {
+      bare = stripRoad(m[2]);
+      cap = bare.charAt(0).toUpperCase() + bare.slice(1);
+      opts = [];
+      if (bare !== m[2]) opts.push([m[1] + ", " + bare + "."]);
+      opts.push([cap + "."]);
+      return firstCovered(opts, has);
+    }
+
+    m = line.match(/^Head (north|northeast|east|southeast|south|southwest|west|northwest) on .+\.$/);
+    if (m) return firstCovered([["Head " + m[1] + "."]], has);
+
+    if (/^Head out on .+\.$/.test(line)) return firstCovered([["Head out."]], has);
+
+    if (/^Head toward .+\.$/.test(line)) return firstCovered([["Head toward the next stop."]], has);
+
+    m = line.match(/^(.+?) onto .+\.$/);
+    if (m) return firstCovered([[m[1] + "."]], has);
+
+    if (/^Continue on .+\.$/.test(line)) return firstCovered([["Continue."]], has);
+
+    if (/^Heading to .+\.$/.test(line)) return firstCovered([["Heading to the next stop."]], has);
+
+    if (/^Stamped! Next up is .+\.$/.test(line)) return firstCovered([["Stamped! Next up is the next stop."]], has);
+
+    if (/^Voice on\. Next up is .+\.$/.test(line)) return firstCovered([["Voice on. Next up is the next stop."]], has);
+
+    if (/^You've arrived at .+! Enjoy your visit!$/.test(line)) {
+      return firstCovered([["You've arrived at this stand! Enjoy your visit!"]], has);
+    }
+
+    if (/^Welcome to the Ramona Farm Stand Christmas Crawl! Your first stop is .+\. Let's go!$/.test(line)) {
+      return firstCovered([
+        ["Welcome to the Ramona Farm Stand Christmas Crawl! Your first stop is the next stop. Let's go!"],
+        ["Welcome to the Ramona Farm Stand Christmas Crawl! Your first stop is the first stop. Let's go!"]
+      ], has);
+    }
+
+    return [];
+  }
+
+  function maneuverVoiceLines(step) {
+    if (!maneuverSpoken(step)) return [];
+    var clause = turnClause(step);
+    var low = lowerFirst(clause);
+    return [
+      clause + ".",
+      "In about 500 feet, " + low + ".",
+      "In about half a mile, " + low + "."
+    ];
+  }
+
+  function genericManeuverLines() {
+    var bases = [
+      "Turn left",
+      "Turn right",
+      "Bear left",
+      "Bear right",
+      "Turn sharp left",
+      "Turn sharp right",
+      "Make a U-turn",
+      "Enter the roundabout",
+      "Continue",
+      "Continue straight",
+      "Keep left",
+      "Keep right"
+    ];
+    var dirs = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"];
+    var lines = ["Head out.", "Rerouting."];
+    var i, b, low;
+    for (i = 0; i < dirs.length; i++) lines.push("Head " + dirs[i] + ".");
+    for (i = 0; i < bases.length; i++) {
+      b = bases[i];
+      low = lowerFirst(b);
+      lines.push(b + ".");
+      lines.push("In about 500 feet, " + low + ".");
+      lines.push("In about half a mile, " + low + ".");
+    }
+    return lines;
+  }
+
+  function standVoiceLines(name) {
+    var n = voiceText(name);
+    if (!n) return [];
+    return [
+      "Welcome to the Ramona Farm Stand Christmas Crawl! Your first stop is " + n + ". Let's go!",
+      "Welcome to the Ramona Farm Stand Christmas Crawl! Your first stop is " + n + ".",
+      "Heading to " + n + ".",
+      "Head toward " + n + ".",
+      "You've arrived at " + n + "! Enjoy your visit!",
+      "Stamped! Next up is " + n + ".",
+      "Voice on. Next up is " + n + "."
+    ];
+  }
+
+  function minuteVoiceLines(max) {
+    var lines = [];
+    var n;
+    max = max || 45;
+    for (n = 1; n <= max; n++) lines.push("About " + n + (n === 1 ? " minute." : " minutes."));
+    return lines;
+  }
+
+  function distanceVoiceLines(labels) {
+    var lines = [];
+    var i, label;
+    for (i = 0; i < (labels || []).length; i++) {
+      label = voiceText(labels[i]);
+      if (!label) continue;
+      lines.push("About " + label + " away.");
+      lines.push("About " + label + " away. Let's go!");
+    }
+    return lines;
+  }
+
+  function fixedVoiceLines() {
+    return [
+      "Starting from the East side.",
+      "Starting from the West side.",
+      "Rerouting.",
+      stampSpeech("", null)
+    ];
+  }
+
+  function legVoiceLines(route) {
+    var lines = [];
+    var steps, i, more, j;
+    if (!route) return lines;
+    if (route.fallback) lines.push("Head toward " + (route.standName || "the next stop") + ".");
+    else lines.push(departPrompt(route));
+    steps = route.steps || [];
+    for (i = 0; i < steps.length; i++) {
+      more = maneuverVoiceLines(steps[i]);
+      for (j = 0; j < more.length; j++) lines.push(more[j]);
+    }
+    if (route.standName) lines.push(arrivalLine(route.standName, route.sells || ""));
+    return lines;
+  }
+
+  /* Plays recorded clips in order. Unlock runs inside the tap, before
+     any await, so iPhone Safari will allow the sound. Cancel drops the
+     queue and stops the clip that is already playing. */
+  function createClipSpeaker(hooks) {
+    hooks = hooks || {};
+    var gapMs = hooks.gapMs == null ? 170 : hooks.gapMs;
+    var queue = [];
+    var gen = 0;
+    var playing = false;
+    var waiting = false;
+    var timer = null;
+    var heard = false;
+
+    function later(fn, ms) {
+      if (hooks.setTimeout) return hooks.setTimeout(fn, ms);
+      var id = setTimeout(fn, ms);
+      if (id && id.unref) id.unref();
+      return id;
+    }
+    function forget(id) {
+      if (id == null) return;
+      if (hooks.clearTimeout) hooks.clearTimeout(id);
+      else clearTimeout(id);
+    }
+    function planOf(text) {
+      var parts = hooks.plan ? hooks.plan(text) : null;
+      if (!parts) return text ? [text] : [];
+      return parts.filter(function (p) { return !!p; });
+    }
+    function stopActive() {
+      playing = false;
+      if (hooks.stop) {
+        try { hooks.stop(); } catch (e) {}
+      }
+    }
+    function cancel() {
+      gen++;
+      queue.length = 0;
+      waiting = false;
+      forget(timer);
+      timer = null;
+      stopActive();
+    }
+    function scheduleNext(myGen, wait) {
+      if (myGen !== gen || !queue.length) return;
+      waiting = true;
+      timer = later(function () {
+        timer = null;
+        waiting = false;
+        if (myGen !== gen || !queue.length) return;
+        playOne(queue.shift(), myGen, false);
+      }, wait);
+    }
+    function playOne(text, myGen, gesture) {
+      if (myGen !== gen || !hooks.play) return false;
+      playing = true;
+      var settled = false;
+      function done(failed) {
+        if (settled || myGen !== gen) return;
+        settled = true;
+        playing = false;
+        scheduleNext(myGen, failed ? 0 : gapMs);
+      }
+      var result;
+      try {
+        result = hooks.play(text, {
+          gesture: !!gesture,
+          alive: function () { return myGen === gen; },
+          onStart: function () {
+            if (myGen !== gen) return;
+            heard = true;
+            forget(timer);
+            timer = null;
+            if (hooks.onStart) hooks.onStart();
+          },
+          onEnd: function () { done(false); },
+          onError: function () { done(true); }
+        });
+      } catch (e) {
+        done(true);
+        return false;
+      }
+      if (result === false) {
+        settled = true;
+        playing = false;
+        queue.length = 0;
+        if (hooks.onNeedTap) hooks.onNeedTap();
+        return false;
+      }
+      return true;
+    }
+    function speak(text, opts) {
+      opts = opts || {};
+      var parts = planOf(text);
+      var my, i, ok;
+      if (!parts.length) return false;
+      if (opts.gesture) {
+        cancel();
+        heard = false;
+        if (hooks.unlock) {
+          try { hooks.unlock(); } catch (e) {}
+        }
+        my = gen;
+        queue = parts.slice(1);
+        ok = playOne(parts[0], my, true);
+        if (ok === false) return true;
+        if (!heard && playing) {
+          timer = later(function () {
+            timer = null;
+            if (!heard && my === gen && hooks.onNeedTap) hooks.onNeedTap();
+          }, 1500);
+        }
+        return true;
+      }
+      my = gen;
+      for (i = 0; i < parts.length; i++) queue.push(parts[i]);
+      if (!playing && !waiting) playOne(queue.shift(), my, false);
+      return true;
+    }
+    return {
+      speak: speak,
+      cancel: cancel,
+      unlock: function () {
+        if (hooks.unlock) {
+          try { hooks.unlock(); } catch (e) {}
+        }
+      },
+      preload: function (texts) {
+        if (!hooks.preload || !texts) return;
+        var i, j, parts;
+        for (i = 0; i < texts.length; i++) {
+          parts = planOf(texts[i]);
+          for (j = 0; j < parts.length; j++) hooks.preload(parts[j]);
+        }
+      }
+    };
+  }
+
   /* iPhone Safari only speaks if cancel(), resume(), and speak() run
      inside the tap, in that order, before any await. The utterance has
      to stay referenced or the phone throws it away. resume() every few
@@ -1634,6 +2036,17 @@
     pacificDay: pacificDay,
     arrivalLine: arrivalLine,
     stampSpeech: stampSpeech,
+    voiceClipId: voiceClipId,
+    voiceLineAllowed: voiceLineAllowed,
+    planVoice: planVoice,
+    maneuverVoiceLines: maneuverVoiceLines,
+    genericManeuverLines: genericManeuverLines,
+    standVoiceLines: standVoiceLines,
+    minuteVoiceLines: minuteVoiceLines,
+    distanceVoiceLines: distanceVoiceLines,
+    fixedVoiceLines: fixedVoiceLines,
+    legVoiceLines: legVoiceLines,
+    createClipSpeaker: createClipSpeaker,
     createSpeaker: createSpeaker,
     navBanner: navBanner,
     navPrefs: navPrefs,

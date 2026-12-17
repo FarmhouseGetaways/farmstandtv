@@ -108,6 +108,13 @@
   var routeLayers = [];
   var overviewLayers = [];
   var liveLayers = [];
+  var voiceCtx = null;
+  var voiceBuffers = {};
+  var voiceOrder = [];
+  var voiceQueued = {};
+  var voiceNode = null;
+  var voiceLoading = 0;
+  var voiceLoadQueue = [];
   var youGlide = 0;
   var routeToken = 0;
   var navToken = 0;
@@ -726,13 +733,192 @@
       });
   }
 
+  function voiceHas(id) {
+    var clips = state.voiceCatalog && state.voiceCatalog.clips;
+    return !!(clips && Object.prototype.hasOwnProperty.call(clips, id));
+  }
+
+  function voiceContext() {
+    if (voiceCtx) return voiceCtx;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try { voiceCtx = new AC(); } catch (e) { voiceCtx = null; }
+    return voiceCtx;
+  }
+
+  /* iPhone Safari stays silent unless resume() and a real start() run
+     inside the tap. A one-sample buffer does that before any fetch. */
+  function unlockVoice() {
+    var ctx = voiceContext();
+    if (!ctx) return;
+    try { if (ctx.resume) ctx.resume(); } catch (e) {}
+    try {
+      var buf = ctx.createBuffer(1, 1, ctx.sampleRate || 22050);
+      var src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch (e) {}
+  }
+
+  function clipUrl(text) {
+    var id = CrawlLogic.voiceClipId(text);
+    var q = "";
+    try { q = CrawlLogic.lineupQuery(); } catch (e) { q = ""; }
+    return "/audio/nav/" + id + ".mp3" + (q || "");
+  }
+
+  function decodeBuf(ctx, ab) {
+    var copy = ab.slice(0);
+    return new Promise(function (resolve, reject) {
+      var ret;
+      try {
+        ret = ctx.decodeAudioData(copy, function (buf) { resolve(buf); }, function () {
+          reject(new Error("decode"));
+        });
+      } catch (e) {
+        reject(e);
+        return;
+      }
+      if (ret && typeof ret.then === "function") ret.then(resolve, reject);
+    });
+  }
+
+  function rememberBuffer(id, buf) {
+    if (!buf) return;
+    voiceBuffers[id] = buf;
+    voiceOrder.push(id);
+    while (voiceOrder.length > 64) {
+      var old = voiceOrder.shift();
+      if (voiceOrder.indexOf(old) === -1) delete voiceBuffers[old];
+    }
+  }
+
+  function loadBuffer(text) {
+    var id = CrawlLogic.voiceClipId(text);
+    if (voiceBuffers[id]) return Promise.resolve(voiceBuffers[id]);
+    if (!voiceHas(id)) return Promise.resolve(null);
+    var ctx = voiceContext();
+    if (!ctx) return Promise.resolve(null);
+    return fetch(clipUrl(text)).then(function (r) {
+      if (!r.ok) throw new Error("clip");
+      return r.arrayBuffer();
+    }).then(function (ab) {
+      return decodeBuf(ctx, ab);
+    }).then(function (buf) {
+      rememberBuffer(id, buf);
+      return buf;
+    }).catch(function () { return null; });
+  }
+
+  function pumpVoiceLoads() {
+    while (voiceLoading < 2 && voiceLoadQueue.length) {
+      var text = voiceLoadQueue.shift();
+      voiceLoading++;
+      loadBuffer(text).then(function () {
+        voiceLoading--;
+        pumpVoiceLoads();
+      });
+    }
+  }
+
+  function preloadClip(text) {
+    var id = CrawlLogic.voiceClipId(text);
+    if (!voiceHas(id) || voiceBuffers[id] || voiceQueued[id]) return;
+    voiceQueued[id] = 1;
+    voiceLoadQueue.push(text);
+    pumpVoiceLoads();
+  }
+
+  function playClip(text, events) {
+    var ctx = voiceContext();
+    if (!ctx) return false;
+    try { if (ctx.resume) ctx.resume(); } catch (e) {}
+    function start(buf) {
+      if (!buf || (events.alive && !events.alive())) {
+        if (events.onError) events.onError();
+        return;
+      }
+      var src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      voiceNode = src;
+      src.onended = function () {
+        if (voiceNode === src) voiceNode = null;
+        if (events.alive && !events.alive()) return;
+        if (events.onEnd) events.onEnd();
+      };
+      try {
+        src.start(0);
+        if (events.onStart) events.onStart();
+      } catch (e) {
+        if (voiceNode === src) voiceNode = null;
+        if (events.onError) events.onError();
+      }
+    }
+    var cached = voiceBuffers[CrawlLogic.voiceClipId(text)];
+    if (cached) {
+      start(cached);
+      return true;
+    }
+    loadBuffer(text).then(start);
+    return true;
+  }
+
+  function stopClip() {
+    var src = voiceNode;
+    voiceNode = null;
+    if (!src) return;
+    src.onended = null;
+    try { src.stop(0); } catch (e) {}
+  }
+
   function speaker() {
     if (state.speaker) return state.speaker;
-    state.speaker = CrawlLogic.createSpeaker(window.speechSynthesis, window.SpeechSynthesisUtterance, {
+    if (!CrawlLogic.createClipSpeaker) return null;
+    var gap = state.voiceCatalog && state.voiceCatalog.gapMs;
+    state.speaker = CrawlLogic.createClipSpeaker({
+      gapMs: gap == null ? 170 : gap,
+      plan: function (text) { return CrawlLogic.planVoice(text, voiceHas); },
+      unlock: unlockVoice,
+      play: playClip,
+      stop: stopClip,
+      preload: preloadClip,
       onStart: function () { hideVoiceNudge(); },
       onNeedTap: function () { showVoiceNudge(); }
     });
     return state.speaker;
+  }
+
+  function warmVoice() {
+    var box = speaker();
+    if (!box) return;
+    var lines = [];
+    var next = nextStop();
+    var name = shown(next);
+    function addName(n) {
+      if (!n) return;
+      lines.push(CrawlLogic.welcomeLine(n, null));
+      lines.push(CrawlLogic.headingLine(n, null));
+      lines.push(CrawlLogic.arrivalLine(n, ""));
+      lines.push(CrawlLogic.stampSpeech(n, null));
+      lines.push("Head toward " + n + ".");
+      lines.push("Voice on. Next up is " + n + ".");
+    }
+    addName(name);
+    ["west", "east"].forEach(function (side) {
+      var first = (state.routes[side] || [])[0];
+      addName(shown(first));
+      lines.push(side === "east" ? "Starting from the East side." : "Starting from the West side.");
+    });
+    if (state.nav && CrawlLogic.legVoiceLines) {
+      var legLines = CrawlLogic.legVoiceLines(state.nav);
+      var i;
+      for (i = 0; i < legLines.length; i++) lines.push(legLines[i]);
+    }
+    lines.push("Rerouting.");
+    lines.push(CrawlLogic.stampSpeech("", null));
+    box.preload(lines);
   }
 
   function speak(text, opts) {
@@ -968,6 +1154,7 @@
       setTimeout(renderNav, state.rerouteUntil - Date.now() + 30);
     }
     followDriver();
+    warmVoice();
   }
 
   function loadLeg(reason) {
@@ -1234,8 +1421,7 @@
 
   function onForeground() {
     try {
-      var synth = window.speechSynthesis;
-      if (synth && synth.resume && state.voiceOn !== false) synth.resume();
+      if (voiceCtx && voiceCtx.resume && state.voiceOn !== false) voiceCtx.resume();
     } catch (e) { /* voice can wait for the next tap */ }
     if (!state.active || complete()) return;
     var now = Date.now();
@@ -2459,6 +2645,7 @@
     if (state.active) startWatch();
     else if (state.locating) armWatch();
     if (state.active && state.voiceOn !== false) showVoiceNudge();
+    warmVoice();
     /* ?start=1 comes from the big button. Begin at once so they are not
        asked to tap Start a second time. */
     if (tourAllowed && /[?&]start=1(?:&|$)/.test(location.search)) {
@@ -2473,20 +2660,25 @@
     if (el.idle) el.idle.textContent = "Refresh the page.";
   }
 
-  (function prepVoices() {
-    var synth = window.speechSynthesis;
-    if (!synth) return;
-    try { if (synth.getVoices) synth.getVoices(); } catch (e) {}
-    if (synth.addEventListener) {
-      synth.addEventListener("voiceschanged", function () {
-        try { if (synth.getVoices) synth.getVoices(); } catch (err) {}
-      });
-    }
-  })();
+  function loadVoiceCatalog() {
+    if (state.voiceCatalogPromise) return state.voiceCatalogPromise;
+    state.voiceCatalogPromise = fetch("/data/nav-voice.json").then(function (r) {
+      if (!r.ok) throw new Error("voice");
+      return r.json();
+    }).then(function (data) {
+      state.voiceCatalog = data || {};
+      return state.voiceCatalog;
+    }).catch(function () {
+      state.voiceCatalog = { clips: {} };
+      return state.voiceCatalog;
+    });
+    return state.voiceCatalogPromise;
+  }
 
   grab();
   if (el.progress) el.progress.textContent = "Loading…";
-  CrawlData.loadCrawl().then(function (pack) {
+  Promise.all([CrawlData.loadCrawl(), loadVoiceCatalog()]).then(function (pair) {
+    var pack = pair[0];
     var base = CrawlLogic.previewBase();
     var revealed = !!(base || CrawlLogic.standsRevealed(pack));
     tourAllowed = !!(base || CrawlLogic.tourUnlocked(pack));
