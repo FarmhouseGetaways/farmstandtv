@@ -1681,6 +1681,7 @@
     var waiting = false;
     var timer = null;
     var heard = false;
+    var pendingText = null;
 
     function later(fn, ms) {
       if (hooks.setTimeout) return hooks.setTimeout(fn, ms);
@@ -1708,9 +1709,21 @@
       gen++;
       queue.length = 0;
       waiting = false;
+      pendingText = null;
       forget(timer);
       timer = null;
       stopActive();
+    }
+    function block(myGen) {
+      if (myGen !== gen) return;
+      playing = false;
+      waiting = false;
+      heard = false;
+      queue.length = 0;
+      forget(timer);
+      timer = null;
+      stopActive();
+      if (hooks.onNeedTap) hooks.onNeedTap();
     }
     function scheduleNext(myGen, wait) {
       if (myGen !== gen || !queue.length) return;
@@ -1740,12 +1753,18 @@
           onStart: function () {
             if (myGen !== gen) return;
             heard = true;
+            pendingText = null;
             forget(timer);
             timer = null;
             if (hooks.onStart) hooks.onStart();
           },
           onEnd: function () { done(false); },
-          onError: function () { done(true); }
+          onError: function () { done(true); },
+          onBlocked: function () {
+            if (settled) return;
+            settled = true;
+            block(myGen);
+          }
         });
       } catch (e) {
         done(true);
@@ -1753,9 +1772,7 @@
       }
       if (result === false) {
         settled = true;
-        playing = false;
-        queue.length = 0;
-        if (hooks.onNeedTap) hooks.onNeedTap();
+        block(myGen);
         return false;
       }
       return true;
@@ -1763,10 +1780,12 @@
     function speak(text, opts) {
       opts = opts || {};
       var parts = planOf(text);
-      var my, i, ok;
+      var my, i, ok, kept;
       if (!parts.length) return false;
+      kept = text;
       if (opts.gesture) {
         cancel();
+        pendingText = kept;
         heard = false;
         if (hooks.unlock) {
           try { hooks.unlock(); } catch (e) {}
@@ -1784,12 +1803,19 @@
         return true;
       }
       my = gen;
+      pendingText = kept;
       for (i = 0; i < parts.length; i++) queue.push(parts[i]);
       if (!playing && !waiting) playOne(queue.shift(), my, false);
       return true;
     }
     return {
       speak: speak,
+      pending: function () { return pendingText; },
+      retry: function () {
+        if (!pendingText) return false;
+        return speak(pendingText, { gesture: true });
+      },
+      clearPending: function () { pendingText = null; },
       cancel: cancel,
       unlock: function () {
         if (hooks.unlock) {

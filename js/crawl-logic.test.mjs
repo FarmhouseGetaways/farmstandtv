@@ -1021,6 +1021,39 @@ test("the clip queue unlocks on the tap, paces the next line, and mute stops it"
   assert.equal(events.filter(function (e) { return e.indexOf("play:") === 0; }).length, 1);
 });
 
+test("a suspended context keeps the welcome line and asks for a tap", function () {
+  var events = [];
+  var plays = 0;
+  var speaker = L.createClipSpeaker({
+    plan: function (text) { return [text]; },
+    setTimeout: function () { return 1; },
+    clearTimeout: function () {},
+    unlock: function () { events.push("unlock"); },
+    stop: function () { events.push("stop"); },
+    play: function (text, ev) {
+      plays += 1;
+      events.push("play:" + text);
+      if (plays === 1) {
+        ev.onBlocked();
+        return true;
+      }
+      ev.onStart();
+      return true;
+    },
+    onStart: function () { events.push("started"); },
+    onNeedTap: function () { events.push("need-tap"); }
+  });
+  speaker.speak("Welcome.", { gesture: true });
+  assert.ok(events.indexOf("need-tap") >= 0);
+  assert.equal(events.indexOf("started"), -1);
+  assert.equal(speaker.pending(), "Welcome.");
+  events.length = 0;
+  assert.equal(speaker.retry(), true);
+  assert.ok(events.indexOf("unlock") < events.indexOf("play:Welcome."));
+  assert.ok(events.indexOf("started") >= 0);
+  assert.equal(speaker.pending(), null);
+});
+
 test("recorded nav audio is real, lightweight, and does not name held stands", function () {
   var hidden = [
     "Sweet Heart Farms", "Heart Mama Brew", "Heartmamabrew", "Early Light Farms",
@@ -1046,19 +1079,30 @@ test("recorded nav audio is real, lightweight, and does not name held stands", f
   assert.equal(logic.indexOf("speechSynthesis"), -1);
   assert.equal(tour.indexOf("speechSynthesis"), -1);
 
+  assert.equal(Object.prototype.hasOwnProperty.call(manifest, "held"), false);
   var welcome = L.welcomeLine("Mini Barn Market", null);
   var wid = L.voiceClipId(welcome);
   assert.ok(manifest.clips[wid] > 400);
-  assert.equal(manifest.held.indexOf(wid), -1);
   var secret = L.welcomeLine("Sweet Heart Farms", null);
   var sid = L.voiceClipId(secret);
-  assert.ok(manifest.held.indexOf(sid) >= 0);
+  assert.equal(manifest.clips[sid], undefined);
   assert.ok(gate.indexOf('"' + sid + '"') >= 0);
+  assert.equal(JSON.stringify(manifest).indexOf(sid), -1);
   assert.equal(JSON.stringify(manifest).indexOf("Sweet Heart Farms"), -1);
+  var gateIds = [];
+  var block = gate.split("nav-voice-held:start")[1].split("nav-voice-held:end")[0];
+  block.replace(/"([0-9a-f]{16})"/g, function (_, id) { gateIds.push(id); });
+  assert.ok(gateIds.length > 50);
+  var manifestText = JSON.stringify(manifest);
+  gateIds.forEach(function (id) {
+    assert.equal(manifest.clips[id], undefined, id);
+    assert.equal(manifestText.indexOf(id), -1, id);
+    assert.ok(statSync(join(root, "audio/nav", id + ".mp3")).size > 700);
+  });
 
   var ids = Object.keys(manifest.clips);
-  assert.equal(files.length, ids.length);
-  assert.ok(ids.length > 500);
+  assert.equal(files.length, ids.length + gateIds.length);
+  assert.ok(ids.length > 400);
   var total = 0;
   ids.forEach(function (id) {
     assert.match(id, /^[0-9a-f]{16}$/);
@@ -1075,10 +1119,6 @@ test("recorded nav audio is real, lightweight, and does not name held stands", f
     });
   });
   assert.ok(total < 24 * 1024 * 1024, "audio is " + total + " bytes");
-  manifest.held.forEach(function (id) {
-    assert.ok(manifest.clips[id] > 0, id);
-    assert.ok(gate.indexOf('"' + id + '"') >= 0, id);
-  });
 
   function ff(args) {
     return spawnSync("ffmpeg", args, { encoding: "utf8" });

@@ -833,7 +833,10 @@
   function playClip(text, events) {
     var ctx = voiceContext();
     if (!ctx) return false;
-    try { if (ctx.resume) ctx.resume(); } catch (e) {}
+    var resumeP = null;
+    try { if (ctx.resume) resumeP = ctx.resume(); } catch (e) {}
+    if (resumeP && resumeP.catch) resumeP.catch(function () {});
+
     function start(buf) {
       if (!buf || (events.alive && !events.alive())) {
         if (events.onError) events.onError();
@@ -843,17 +846,51 @@
       src.buffer = buf;
       src.connect(ctx.destination);
       voiceNode = src;
-      src.onended = function () {
+      var acked = false;
+      var watch = null;
+      function forgetWatch() {
+        if (watch) { clearTimeout(watch); watch = null; }
+      }
+      function ack() {
+        if (acked || (events.alive && !events.alive())) return;
+        if (ctx.state !== "running") return;
+        acked = true;
+        forgetWatch();
+        src.onended = function () {
+          if (voiceNode === src) voiceNode = null;
+          if (events.alive && !events.alive()) return;
+          if (events.onEnd) events.onEnd();
+        };
+        if (events.onStart) events.onStart();
+      }
+      function giveUp() {
+        if (acked || (events.alive && !events.alive())) return;
+        acked = true;
+        forgetWatch();
+        src.onended = null;
+        try { src.stop(0); } catch (e) {}
         if (voiceNode === src) voiceNode = null;
-        if (events.alive && !events.alive()) return;
-        if (events.onEnd) events.onEnd();
-      };
+        if (events.onBlocked) events.onBlocked();
+        else if (events.onError) events.onError();
+      }
       try {
         src.start(0);
-        if (events.onStart) events.onStart();
       } catch (e) {
         if (voiceNode === src) voiceNode = null;
         if (events.onError) events.onError();
+        return;
+      }
+      if (resumeP && resumeP.then) {
+        resumeP.then(function () { ack(); }, function () { giveUp(); });
+      }
+      if (ctx.state === "running") ack();
+      if (!acked) {
+        watch = setTimeout(function () {
+          watch = null;
+          if (acked) return;
+          if (ctx.state === "running") ack();
+          else giveUp();
+        }, 450);
       }
     }
     var cached = voiceBuffers[CrawlLogic.voiceClipId(text)];
@@ -861,7 +898,10 @@
       start(cached);
       return true;
     }
-    loadBuffer(text).then(start);
+    loadBuffer(text).then(function (buf) {
+      if (events.alive && !events.alive()) return;
+      start(buf);
+    });
     return true;
   }
 
@@ -884,8 +924,14 @@
       play: playClip,
       stop: stopClip,
       preload: preloadClip,
-      onStart: function () { hideVoiceNudge(); },
-      onNeedTap: function () { showVoiceNudge(); }
+      onStart: function () {
+        state.voiceBlocked = false;
+        hideVoiceNudge();
+      },
+      onNeedTap: function () {
+        state.voiceBlocked = true;
+        showVoiceNudge();
+      }
     });
     return state.speaker;
   }
@@ -2171,8 +2217,22 @@
     startWatch();
   }
 
+  function replayVoice() {
+    var box = speaker();
+    if (!box || !box.pending || !box.pending()) return false;
+    state.voiceBlocked = false;
+    hideVoiceNudge();
+    box.retry();
+    return true;
+  }
+
   function voiceTap() {
     state.voiceOn = true;
+    if (replayVoice()) {
+      save();
+      renderNav();
+      return;
+    }
     var next = nextStop();
     var meters = (state.user && next && CrawlLogic.located(next)) ? CrawlLogic.haversine(state.user, next) : null;
     var line;
@@ -2221,6 +2281,8 @@
     state.voiceOn = state.voiceOn === false;
     if (state.voiceOn) voiceTap();
     else {
+      state.voiceBlocked = false;
+      if (state.speaker && state.speaker.clearPending) state.speaker.clearPending();
       cancelSpeech();
       hideVoiceNudge();
       save();
@@ -2254,6 +2316,13 @@
       foregroundAt = 0;
       restartWatch();
     });
+    document.addEventListener("pointerdown", function (e) {
+      if (!state.voiceBlocked || state.voiceOn === false) return;
+      var t = e.target;
+      if (!t || !t.closest) return;
+      if (t.closest("#nav-voice") || t.closest("#voice-tap") || t.closest("#btn-start") || t.closest("#leg-nav")) return;
+      replayVoice();
+    }, true);
     if (el.start) el.start.addEventListener("click", beginTour);
     if (el.nav) el.nav.addEventListener("click", beginTour);
     document.addEventListener("click", function (e) {
@@ -2662,7 +2731,11 @@
 
   function loadVoiceCatalog() {
     if (state.voiceCatalogPromise) return state.voiceCatalogPromise;
-    state.voiceCatalogPromise = fetch("/data/nav-voice.json").then(function (r) {
+    var catalogUrl = "/data/nav-voice.json";
+    try {
+      if (CrawlLogic.lineupQuery) catalogUrl += CrawlLogic.lineupQuery() || "";
+    } catch (e) {}
+    state.voiceCatalogPromise = fetch(catalogUrl).then(function (r) {
       if (!r.ok) throw new Error("voice");
       return r.json();
     }).then(function (data) {

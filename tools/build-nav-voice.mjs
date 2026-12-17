@@ -195,7 +195,7 @@ async function pool(items, limit, fn) {
   await Promise.all(jobs);
 }
 
-function writeHeld(ids) {
+function writeHeld(pairs) {
   var file = join(root, "netlify/edge-functions/crawl-voice-gate.js");
   var src = readFileSync(file, "utf8");
   var start = "/* nav-voice-held:start */";
@@ -203,8 +203,31 @@ function writeHeld(ids) {
   var i = src.indexOf(start);
   var j = src.indexOf(end);
   if (i < 0 || j < 0 || j < i) throw new Error("held markers missing");
-  var body = ids.length ? "\n  " + ids.map(function (id) { return '"' + id + '",'; }).join("\n  ") + "\n  " : "\n  ";
+  var body = pairs.length
+    ? "\n  " + pairs.map(function (pair) { return '"' + pair[0] + '": ' + pair[1] + ","; }).join("\n  ") + "\n  "
+    : "\n  ";
   writeFileSync(file, src.slice(0, i + start.length) + body + src.slice(j));
+}
+
+function writePublicManifest(clips, heldSet) {
+  var manifest = {
+    v: 1,
+    voice: VOICE,
+    rate: RATE,
+    pitch: PITCH,
+    gapMs: GAP_MS,
+    clips: {}
+  };
+  Object.keys(clips).sort().forEach(function (id) {
+    if (!heldSet.has(id)) manifest.clips[id] = clips[id];
+  });
+  writeFileSync(join(root, "data/nav-voice.json"), JSON.stringify(manifest));
+  var pairs = [];
+  heldSet.forEach(function (id) {
+    if (clips[id] != null) pairs.push([id, clips[id]]);
+  });
+  pairs.sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; });
+  writeHeld(pairs);
 }
 
 async function encodeOne(raw, dest) {
@@ -258,7 +281,20 @@ async function durationMs(file) {
   return ms;
 }
 
+function manifestOnly() {
+  var current = readJson("data/nav-voice.json");
+  var clips = current.clips || {};
+  var held = new Set(current.held || []);
+  if (!held.size) throw new Error("manifest has no held list to move");
+  writePublicManifest(clips, held);
+  console.log("public", Object.keys(clips).length - held.size, "held", held.size);
+}
+
 async function main() {
+  if (process.argv.indexOf("--manifest-only") !== -1) {
+    manifestOnly();
+    return;
+  }
   var config = readJson("data/crawl2026.json");
   var cache = readJson("data/crawl-routes.json");
   var stands = readJson("data/stands.json");
@@ -318,19 +354,8 @@ async function main() {
     if (!keep.has(name.replace(/\.mp3$/i, ""))) unlinkSync(join(outDir, name));
   });
 
-  var manifest = {
-    v: 1,
-    voice: VOICE,
-    rate: RATE,
-    pitch: PITCH,
-    gapMs: GAP_MS,
-    clips: {},
-    held: held
-  };
-  ids.forEach(function (id) { manifest.clips[id] = clips[id]; });
-  writeFileSync(join(root, "data/nav-voice.json"), JSON.stringify(manifest));
-  writeHeld(held);
-  console.log("wrote", ids.length, "clips");
+  writePublicManifest(clips, new Set(held));
+  console.log("wrote", ids.length, "clips,", held.length, "held server-side");
 }
 
 main().catch(function (err) {
