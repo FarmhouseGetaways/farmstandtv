@@ -83,6 +83,7 @@
     lastFetchAt: 0,
     routedKey: "",
     navOn: false,
+    orderOpen: false,
     voiceOn: true,
     nav: null,
     navProgress: null,
@@ -397,7 +398,7 @@
 
   function popupHtml(s) {
     var bits = ['<div class="pop"><h3>' + esc(shown(s)) +
-      (isHq(s) ? ' <span class="hq-chip">HQ</span>' : "") + "</h3>"];
+      (isHq(s) ? ' <span class="hq-chip">Crawl HQ</span>' : "") + "</h3>"];
     if (s.sells) bits.push('<p class="pop-sells">' + esc(s.sells) + "</p>");
     if (s.hours) bits.push('<p class="pop-hours">' + esc(s.hours) + "</p>");
     if (s.address) bits.push('<p class="pop-addr">' + esc(s.address) + "</p>");
@@ -1297,6 +1298,7 @@
   function closeMore() {
     var panel = document.getElementById("more-panel");
     if (panel) panel.hidden = true;
+    state.orderOpen = false;
     var order = document.getElementById("order-panel");
     if (order) order.hidden = true;
   }
@@ -1996,8 +1998,7 @@
         return '<li class="' + cls + '" tabindex="0" data-key="' + esc(key) + '" data-visited="' + (vis || skipped ? "1" : "0") + '" aria-label="' + esc(label) + '">' +
           num +
           '<span class="ord-text"><span class="ord-name">' + esc(shown(s)) +
-            (isHq(s) ? ' <span class="hq-chip">HQ</span>' : "") +
-            (s.ours ? ' <span class="fsrow-ours">Crawl HQ</span>' : "") + "</span>" +
+            (isHq(s) ? ' <span class="hq-chip">Crawl HQ</span>' : "") + "</span>" +
             (s.address ? '<span class="ord-addr">' + esc(s.address) + "</span>" : "") +
           "</span>" + side + handle + "</li>";
       }).join("");
@@ -2007,8 +2008,14 @@
     var ask = document.getElementById("start-ask");
     var help = document.getElementById("start-help");
     var choosing = !state.active && !done && !state.welcomed && nVis === 0 && skipCount() === 0;
+    document.body.classList.toggle("is-choosing", choosing);
     if (ask) ask.hidden = !choosing;
-    if (help) help.hidden = !choosing;
+    if (help) {
+      help.hidden = !choosing;
+      if (choosing) help.textContent = "Keep this order, or drag a stop to move it. Then tap Start the tour.";
+    }
+    var orderPanel = document.getElementById("order-panel");
+    if (orderPanel) orderPanel.hidden = choosing ? false : !state.orderOpen;
     if (toggle) {
       var canonical = (state.routes[state.start] || [])[0];
       toggle.hidden = !choosing;
@@ -2235,11 +2242,10 @@
       if (next) stamp(next);
     });
     if (el.orderBtn) el.orderBtn.addEventListener("click", function () {
-      var panel = document.getElementById("order-panel");
-      if (!panel) return;
-      panel.hidden = !panel.hidden;
-      if (!panel.hidden) {
-        try { panel.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" }); } catch (e) {}
+      state.orderOpen = !state.orderOpen;
+      render();
+      if (state.orderOpen && el.order) {
+        try { el.order.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" }); } catch (e) {}
       }
     });
     if (el.celNext) el.celNext.addEventListener("click", closeCelebrate);
@@ -2250,6 +2256,7 @@
         if (suppressClick) { suppressClick = false; return; }
         var li = e.target.closest ? e.target.closest("li") : null;
         if (!li || (e.target.closest && e.target.closest("button, a"))) return;
+        if (!state.active) return;
         focusStand(li.getAttribute("data-key"));
       });
       el.order.addEventListener("keydown", function (e) {
@@ -2428,6 +2435,8 @@
   }
 
   function scroller() {
+    var list = document.getElementById("tour-order");
+    if (list && list.scrollHeight > list.clientHeight + 8) return list;
     var sheet = document.getElementById("tour-sheet");
     if (sheet && sheet.scrollHeight > sheet.clientHeight + 8) return sheet;
     return window;

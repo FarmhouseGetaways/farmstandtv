@@ -125,7 +125,7 @@
       var bits = ['<li class="crawl-card' + (unmatched ? " crawl-unmatched" : "") + '">',
         '<span class="crawl-num">' + (i + 1) + "</span>",
         "<h3>" + esc(name) +
-          (!unmatched && s.ours ? ' <span class="fsrow-ours">Crawl HQ</span>' : "") + "</h3>"];
+          (!unmatched && CrawlLogic.isFirstStop(s, pack.firstStop) ? ' <span class="hq-chip">Crawl HQ</span>' : "") + "</h3>"];
       if (!unmatched && s.hours) bits.push('<p class="crawl-hours">' + esc(s.hours) + "</p>");
       if (!unmatched && s.address) bits.push('<p class="crawl-addr">' + esc(s.address) + "</p>");
       if (!unmatched && s.sells) bits.push('<p class="crawl-sells">' + esc(s.sells) + "</p>");

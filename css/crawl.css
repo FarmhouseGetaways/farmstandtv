@@ -1166,6 +1166,13 @@ body.crawl-tour.tour-can-start .loc-paused {
   text-underline-offset: .15em;
 }
 #order-panel { margin-top: .8rem; }
+.order-label {
+  margin: 0 0 .15rem;
+  font-weight: 700;
+  font-size: 1.02rem;
+  color: #1A1408;
+}
+.reorder-hint { margin: 0 0 .45rem; color: #3a2e18; font-size: .95rem; line-height: 1.35; }
 .stamp-mark.is-skip {
   border-style: solid;
   background: #E4DDD0;
@@ -1830,6 +1837,19 @@ body.crawl .install-tip { padding-top: calc(.65rem + env(safe-area-inset-top)); 
   body.crawl-tour.tour-can-start .start-ask { order: 1; }
   body.crawl-tour.tour-can-start .start-toggle { order: 2; margin-bottom: .35rem; }
   body.crawl-tour.tour-can-start .start-help { order: 3; }
+  body.crawl-tour.tour-can-start #order-panel {
+    order: 4;
+    margin-top: .15rem;
+    padding: .55rem .55rem .35rem;
+    border: 1px solid #E2DCC8;
+    border-radius: 14px;
+    background: #fff;
+  }
+  body.crawl-tour.tour-can-start #tour-order {
+    max-height: 16.5rem;
+    overflow: auto;
+    -webkit-overflow-scrolling: touch;
+  }
   body.crawl-tour.tour-can-start .tour-leg {
     order: 4;
     margin-bottom: .2rem;
@@ -1844,6 +1864,10 @@ body.crawl .install-tip { padding-top: calc(.65rem + env(safe-area-inset-top)); 
   body.crawl-tour.tour-can-start #tour-idle,
   body.crawl-tour.tour-can-start .tour-fine,
   body.crawl-tour.tour-can-start .stamp-dots { display: none; }
+  body.crawl-tour.is-choosing .crawl-title,
+  body.crawl-tour.is-choosing .tour-leg,
+  body.crawl-tour.is-choosing .collect-line { display: none !important; }
+  body.crawl-tour.is-choosing #tour-order { max-height: 22rem; }
 }
 
 /* Phone and tablet: the stamp card is the width of the screen, and each
