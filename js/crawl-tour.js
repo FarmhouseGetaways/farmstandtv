@@ -1550,10 +1550,71 @@
     refreshRoute();
   }
 
+  /* In-app yes/no. The browser's own "farmstand.tv says" box is not used. */
+  function askConfirm(opts) {
+    var dlg = document.getElementById("ask");
+    var title = document.getElementById("ask-title");
+    var body = document.getElementById("ask-body");
+    var yes = document.getElementById("ask-yes");
+    var no = document.getElementById("ask-no");
+    opts = opts || {};
+    if (!dlg || !dlg.showModal || !title || !yes || !no) return Promise.resolve(false);
+    return new Promise(function (resolve) {
+      var settled = false;
+      function finish(ok) {
+        if (settled) return;
+        settled = true;
+        dlg.removeEventListener("close", onClose);
+        dlg.removeEventListener("cancel", onCancel);
+        dlg.removeEventListener("click", onBackdrop);
+        yes.removeEventListener("click", onYes);
+        no.removeEventListener("click", onNo);
+        if (dlg.open && dlg.close) dlg.close();
+        resolve(!!ok);
+      }
+      function onYes() { finish(true); }
+      function onNo() { finish(false); }
+      function onClose() { finish(false); }
+      function onCancel(e) {
+        if (e && e.preventDefault) e.preventDefault();
+        finish(false);
+      }
+      function onBackdrop(e) {
+        if (e.target === dlg) finish(false);
+      }
+      title.textContent = opts.title || "";
+      if (body) {
+        body.textContent = opts.body || "";
+        body.hidden = !opts.body;
+      }
+      yes.textContent = opts.yes || "Yes";
+      no.textContent = opts.no || "No";
+      yes.addEventListener("click", onYes);
+      no.addEventListener("click", onNo);
+      dlg.addEventListener("close", onClose);
+      dlg.addEventListener("cancel", onCancel);
+      dlg.addEventListener("click", onBackdrop);
+      dlg.showModal();
+    });
+  }
+
   function skipStop() {
     var next = nextStop();
     if (!next) return;
-    if (!window.confirm("Skip " + shown(next) + "?")) return;
+    var name = shown(next);
+    askConfirm({
+      title: "Skip " + name + "?",
+      body: "You can come back to it later.",
+      yes: "Skip this stop",
+      no: "Keep going"
+    }).then(function (ok) {
+      if (!ok) return;
+      doSkip(next);
+    });
+  }
+
+  function doSkip(next) {
+    if (!next || nextStop() !== next) return;
     cancelSpeech();
     state.skipped[keyOf(next)] = true;
     state.lastSkipped = { key: keyOf(next), name: shown(next) };
@@ -1621,7 +1682,17 @@
   }
 
   function startFresh() {
-    if (!window.confirm("Start a new tour? Today’s stamps and skips will be cleared.")) return;
+    askConfirm({
+      title: "Start a new tour?",
+      body: "Today’s stamps and skips will be cleared.",
+      yes: "Start a new tour",
+      no: "Keep this tour"
+    }).then(function (ok) {
+      if (ok) doStartFresh();
+    });
+  }
+
+  function doStartFresh() {
     state.active = false;
     state.navOn = false;
     state.nav = null;
@@ -1722,7 +1793,17 @@
   }
 
   function startOver() {
-    if (!window.confirm("Start over?")) return;
+    askConfirm({
+      title: "Start over?",
+      body: "This clears the tour on this phone.",
+      yes: "Start over",
+      no: "Keep going"
+    }).then(function (ok) {
+      if (ok) doStartOver();
+    });
+  }
+
+  function doStartOver() {
     state.active = false;
     stopWatch();
     state.visited = {};
@@ -1897,20 +1978,23 @@
         var cls = (vis ? "is-visited" : "") + (isNext ? " is-next" : "");
         var skipped = isSkipped(s);
         var label = shown(s) + (vis
-          ? ". Stamped."
+          ? ". Visited."
           : skipped
             ? ". Skipped."
             : ". Drag the handle to move it. Alt and the arrow keys move it.");
         var side = vis
-          ? '<span class="ord-stamp">Stamped</span>'
+          ? '<span class="ord-stamp">Visited</span>'
           : skipped
             ? '<button type="button" class="undo-skip" data-key="' + esc(key) + '">Undo skip</button>'
             : "";
         var handle = (vis || skipped)
           ? ""
           : '<button type="button" class="drag-handle" aria-label="Drag to move"></button>';
+        var num = vis
+          ? '<span class="ord-num ord-check" aria-hidden="true">\u2713</span>'
+          : '<span class="ord-num">' + (i + 1) + "</span>";
         return '<li class="' + cls + '" tabindex="0" data-key="' + esc(key) + '" data-visited="' + (vis || skipped ? "1" : "0") + '" aria-label="' + esc(label) + '">' +
-          '<span class="ord-num">' + (i + 1) + "</span>" +
+          num +
           '<span class="ord-text"><span class="ord-name">' + esc(shown(s)) +
             (isHq(s) ? ' <span class="hq-chip">HQ</span>' : "") +
             (s.ours ? ' <span class="fsrow-ours">Crawl HQ</span>' : "") + "</span>" +
@@ -2095,8 +2179,15 @@
       if (undo) { e.preventDefault(); undoSkip(undo.getAttribute("data-key")); return; }
       var reset = closest("[data-reset]");
       if (reset) {
-        if (!window.confirm("Change the start? This replaces your order.")) return;
-        applyStart(reset.getAttribute("data-reset"));
+        var which = reset.getAttribute("data-reset");
+        askConfirm({
+          title: "Change the start?",
+          body: "This replaces your order.",
+          yes: "Change the start",
+          no: "Keep this order"
+        }).then(function (ok) {
+          if (ok) applyStart(which);
+        });
       }
     });
     var navVoice = document.getElementById("nav-voice");
