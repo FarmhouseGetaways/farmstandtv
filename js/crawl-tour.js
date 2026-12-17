@@ -84,6 +84,13 @@
     routedKey: "",
     navOn: false,
     orderOpen: false,
+    startedAt: 0,
+    endedAt: 0,
+    milesM: 0,
+    visitOrder: [],
+    ended: false,
+    revealAt: "",
+    showStands: false,
     voiceOn: true,
     nav: null,
     navProgress: null,
@@ -266,7 +273,12 @@
         nav: !!state.navOn,
         voice: state.voiceOn !== false,
         day: CrawlLogic.pacificDay ? CrawlLogic.pacificDay() : "",
-        welcomed: !!state.welcomed
+        welcomed: !!state.welcomed,
+        startedAt: state.startedAt || 0,
+        endedAt: state.endedAt || 0,
+        milesM: state.milesM || 0,
+        visitOrder: state.visitOrder || [],
+        ended: !!state.ended
       })));
     } catch (e) { /* private mode, full disk — the tour still runs */ }
   }
@@ -1331,6 +1343,11 @@
     };
     updateHeading(here);
     var firstFix = !state.user;
+    if (state.active && state.user) {
+      var step = CrawlLogic.haversine(state.user, here);
+      var acc = here.accuracy == null ? 30 : here.accuracy;
+      if (step >= 8 && step < 400 && acc <= 80) state.milesM += step;
+    }
     state.user = here;
     if (state.waitTimer) { clearTimeout(state.waitTimer); state.waitTimer = null; }
     geo.noteFix(Date.now());
@@ -1535,6 +1552,42 @@
     if (order) order.hidden = true;
   }
 
+  function openSummary() {
+    if (!state.endedAt) state.endedAt = Date.now();
+    state.ended = true;
+    state.active = false;
+    state.navOn = false;
+    state.nav = null;
+    state.navProgress = null;
+    state.routedKey = "";
+    state.rerouting = false;
+    cancelSpeech();
+    stopWatch();
+    closeMore();
+    if (el.dialog && el.dialog.open && el.dialog.close) el.dialog.close();
+    state.celebrating = false;
+    var recenterDone = document.getElementById("recenter");
+    if (recenterDone) { recenterDone.hidden = true; recenterDone.classList.add("is-off"); }
+    save();
+    setStatus("");
+    render();
+    refreshRoute();
+    showFinishMap();
+    setTimeout(showFinishMap, 250);
+  }
+
+  function askEndTour() {
+    if (state.ended || complete()) return;
+    askConfirm({
+      title: "End the tour?",
+      body: "Are you sure? This will stop your current tour. You'll see your crawl recap, then you can start over.",
+      yes: "Yes, end tour",
+      no: "No, keep going"
+    }).then(function (ok) {
+      if (ok) openSummary();
+    });
+  }
+
   function endTour() {
     closeMore();
     state.active = false;
@@ -1555,23 +1608,7 @@
   }
 
   function finishTour() {
-    state.active = false;
-    state.navOn = false;
-    state.nav = null;
-    state.navProgress = null;
-    state.routedKey = "";
-    state.rerouting = false;
-    cancelSpeech();
-    stopWatch();
-    save();
-    setStatus(finishMessage());
-    var recenterDone = document.getElementById("recenter");
-    if (recenterDone) { recenterDone.hidden = true; recenterDone.classList.add("is-off"); }
-    closeMore();
-    render();
-    refreshRoute();
-    showFinishMap();
-    setTimeout(showFinishMap, 250);
+    openSummary();
     if (!state.confettiPlayed) {
       state.confettiPlayed = true;
       var burst = document.getElementById("finish-confetti");
@@ -1645,6 +1682,7 @@
     var key = keyOf(stand);
     if (!tourAllowed || !stand || state.visited[key] || state.celebrating) return;
     state.visited[key] = true;
+    if (state.visitOrder.indexOf(key) < 0) state.visitOrder.push(key);
     state.celebrating = true;
     normalize();
     save();
@@ -1945,12 +1983,42 @@
     if (state.keepTimer) { clearTimeout(state.keepTimer); state.keepTimer = null; }
     state.follow = true;
     fittedKey = "";
+    state.ended = false;
+    state.endedAt = 0;
+    state.startedAt = 0;
+    state.milesM = 0;
+    state.visitOrder = [];
     cancelSpeech();
     closeMore();
     setStatus("");
     save();
     render();
     refreshRoute();
+  }
+
+  function recapText() {
+    var facts = summaryFacts();
+    return CrawlLogic.crawlRecap(facts);
+  }
+
+  function emailRecap() {
+    var body = recapText();
+    var href = "mailto:?subject=" + encodeURIComponent("My Ramona Farm Stand Christmas Crawl recap") +
+      "&body=" + encodeURIComponent(body);
+    window.location.href = href;
+  }
+
+  function copyRecap() {
+    var body = recapText();
+    var btn = document.getElementById("btn-copy");
+    function done(ok) {
+      if (btn) btn.textContent = ok ? "Recap copied" : "Copy my recap";
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(body).then(function () { done(true); }).catch(function () { done(false); });
+      return;
+    }
+    done(false);
   }
 
   function sharePassport() {
@@ -2091,11 +2159,113 @@
 
   /* ---- sheet ---- */
 
+  function visitedStands() {
+    var by = {};
+    state.stands.forEach(function (s) { by[keyOf(s)] = s; });
+    var out = [];
+    var seen = {};
+    (state.visitOrder || []).forEach(function (k) {
+      var s = by[k];
+      if (s && isVis(s) && !seen[k]) { seen[k] = 1; out.push(s); }
+    });
+    state.stands.forEach(function (s) {
+      var k = keyOf(s);
+      if (isVis(s) && !seen[k]) { seen[k] = 1; out.push(s); }
+    });
+    return out;
+  }
+
+  function traveledMeters() {
+    if (state.milesM >= 40) return state.milesM;
+    var stops = visitedStands();
+    var total = 0;
+    var i;
+    for (i = 0; i < stops.length - 1; i++) {
+      var leg = state.routeCache && CrawlLogic.cachedLeg
+        ? CrawlLogic.cachedLeg(state.routeCache, stops[i], stops[i + 1])
+        : null;
+      if (leg && isFinite(leg.meters)) total += leg.meters;
+    }
+    return total || state.milesM || 0;
+  }
+
+  function summaryFacts() {
+    var stops = visitedStands();
+    var names = stops.map(shown);
+    var ms = state.startedAt && state.endedAt ? Math.max(0, state.endedAt - state.startedAt) : 0;
+    var side = state.start === "east" ? "East" : "West";
+    return {
+      names: names,
+      ms: ms,
+      meters: traveledMeters(),
+      side: side,
+      first: names[0] || shown(state.stands[0]),
+      last: names.length ? names[names.length - 1] : "",
+      pace: CrawlLogic.crawlPace(names.length, ms),
+      finishedAll: complete(),
+      rank: CrawlLogic.crawlRank(names.length)
+    };
+  }
+
+  function fillSummary(on) {
+    var box = document.getElementById("crawl-summary");
+    if (!box) return;
+    box.hidden = !on;
+    if (!on) return;
+    var facts = summaryFacts();
+    var rank = document.getElementById("sum-rank");
+    if (rank) {
+      rank.textContent = facts.rank;
+      rank.hidden = !facts.rank;
+    }
+    var title = document.getElementById("sum-title");
+    if (title) title.textContent = CrawlLogic.summaryHeadline(facts.names.length, facts.finishedAll);
+    var stats = document.getElementById("sum-stats");
+    if (stats) {
+      var bits = [
+        ["Time", CrawlLogic.formatCrawlDuration(facts.ms)],
+        ["Miles", CrawlLogic.formatCrawlMiles(facts.meters)],
+        ["Started", facts.side + " side"]
+      ];
+      if (facts.names.length) bits.push(["Stamps", String(facts.names.length)]);
+      if (facts.first && facts.names.length) bits.push(["First stop", facts.first]);
+      if (facts.last && facts.last !== facts.first) bits.push(["Last stop", facts.last]);
+      if (facts.pace) bits.push(["Pace", facts.pace]);
+      stats.innerHTML = bits.map(function (pair) {
+        return "<li><span>" + esc(pair[0]) + "</span><b>" + esc(pair[1]) + "</b></li>";
+      }).join("");
+    }
+    var list = document.getElementById("sum-visited");
+    var none = document.getElementById("sum-none");
+    var label = document.getElementById("sum-visited-label");
+    if (label) label.hidden = !facts.names.length;
+    if (list) {
+      list.hidden = !facts.names.length;
+      list.innerHTML = facts.names.map(function (name) {
+        return '<li><span class="sum-check" aria-hidden="true">\u2713</span><span>' + esc(name) + "</span></li>";
+      }).join("");
+    }
+    if (none) none.hidden = !!facts.names.length;
+    var lodge = document.getElementById("sum-lodge");
+    if (lodge) {
+      var open = (CrawlLogic.previewBase && CrawlLogic.previewBase()) ||
+        CrawlLogic.standsRevealed({ showStands: state.showStands, revealAt: state.revealAt });
+      var pop = null;
+      (state.lineup || []).forEach(function (p) {
+        if (pop || !p || !p.hold) return;
+        if (/pop-up stand/i.test(p.sells || "")) pop = p;
+      });
+      lodge.hidden = !(open && pop && pop.name);
+      lodge.textContent = open && pop && pop.name ? pop.name + " · Mountain retreat pop-up" : "";
+    }
+  }
+
   function render() {
     normalize();
     var next = nextStop();
     var nVis = visitedCount();
     var done = complete();
+    var summary = done || state.ended;
 
     var doneLine = nVis === 0 ? "" : (nVis === 1 ? "1 stamp" : nVis + " stamps");
     if (el.progress) el.progress.textContent = doneLine;
@@ -2137,7 +2307,7 @@
       }
     }
 
-    show(el.leg, !!next);
+    show(el.leg, !!next && !summary);
     if (next && el.name) {
       el.kicker.textContent = (!state.active && !state.welcomed && nVis === 0) ? "First stop" : "Next stop";
       el.name.textContent = shown(next);
@@ -2159,8 +2329,8 @@
       show(el.note, true);
     }
 
-    var locked = !tourAllowed && !done;
-    show(el.start, (!state.active && !done) || locked);
+    var locked = !tourAllowed && !done && !summary;
+    show(el.start, !summary && ((!state.active && !done) || locked));
     if (el.start) {
       el.start.disabled = locked;
       el.start.textContent = locked
@@ -2171,30 +2341,33 @@
        tour is running, or finished, so the bar is gone and Directions,
        Skip, and End sit in the sheet instead of under it. A locked bar
        stays put, but it cannot start tracking. */
-    document.body.classList.toggle("tour-can-start", (!state.active && !done) || locked);
+    document.body.classList.toggle("tour-can-start", !summary && ((!state.active && !done) || locked));
     document.body.classList.toggle("tour-is-locked", locked);
-    document.body.classList.toggle("tour-done", !!done);
+    document.body.classList.toggle("tour-done", !!summary);
     document.body.classList.toggle("is-fresh", !state.active && !done && !state.welcomed && nVis === 0 && skipCount() === 0);
     if (!state.active && !done && (state.welcomed || nVis > 0)) setStatus(welcomeBack(nVis));
-    show(el.end, state.active && !done);
+    show(el.end, state.active && !summary);
+    var endTourBtn = document.getElementById("btn-end-tour");
+    show(endTourBtn, !summary && (state.active || state.welcomed));
     if (el.orderBtn) show(el.orderBtn, !done && unvisited().length > 1);
     var fresh = document.getElementById("btn-fresh");
     var back = document.getElementById("btn-back");
     var skippedLeft = skipCount();
     if (back) {
       back.textContent = "Go back to skipped stops";
-      show(back, done && skippedLeft > 0);
+      show(back, done && !state.ended && skippedLeft > 0);
     }
     if (fresh) {
-      show(fresh, done);
-      fresh.classList.toggle("is-quiet", !!done);
+      show(fresh, summary);
+      fresh.classList.toggle("is-quiet", !!summary);
     }
     var moreBtn = document.getElementById("btn-more");
     if (moreBtn) show(moreBtn, !!state.active && !done);
     var ownBtn = document.getElementById("own-nav");
     if (ownBtn) show(ownBtn, !!(next && CrawlLogic.located(next) && !geo.denied()));
     var share = document.getElementById("btn-share");
-    if (share) show(share, !!done);
+    if (share) show(share, !!summary);
+    fillSummary(summary);
     var skipNote = document.getElementById("skip-note");
     var skipText = document.getElementById("skip-note-text");
     var skipStill = !!(state.lastSkipped && state.skipped[state.lastSkipped.key] && state.active && !done);
@@ -2247,7 +2420,7 @@
       if (choosing) help.textContent = "Keep this order, or drag a stop to move it. Then tap Start the tour.";
     }
     var orderPanel = document.getElementById("order-panel");
-    if (orderPanel) orderPanel.hidden = choosing ? false : !state.orderOpen;
+    if (orderPanel) orderPanel.hidden = summary ? true : (choosing ? false : !state.orderOpen);
     if (toggle) {
       var canonical = (state.routes[state.start] || [])[0];
       toggle.hidden = !choosing;
@@ -2277,7 +2450,7 @@
       );
     }
     if (!state.active) hidePinCard();
-    paintPaused(geo.denied() ? "denied" : geo.banner(Date.now(), state.active && !done));
+    paintPaused(summary ? "" : (geo.denied() ? "denied" : geo.banner(Date.now(), state.active && !done)));
 
     renderMarkers();
     renderNav();
@@ -2291,6 +2464,9 @@
     state.routedKey = "";
     state.navMiss = false;
     state.welcomed = true;
+    if (!state.startedAt) state.startedAt = Date.now();
+    state.ended = false;
+    state.endedAt = 0;
     state.follow = true;
     setStatus("");
     var next = nextStop();
@@ -2461,6 +2637,12 @@
     if (navEnd) navEnd.addEventListener("click", endTour);
     if (navResume) navResume.addEventListener("click", beginTour);
     if (el.end) el.end.addEventListener("click", endTour);
+    var endTourBtn = document.getElementById("btn-end-tour");
+    if (endTourBtn) endTourBtn.addEventListener("click", askEndTour);
+    var emailBtn = document.getElementById("btn-email");
+    if (emailBtn) emailBtn.addEventListener("click", emailRecap);
+    var copyBtn = document.getElementById("btn-copy");
+    if (copyBtn) copyBtn.addEventListener("click", copyRecap);
     var fresh = document.getElementById("btn-fresh");
     if (fresh) fresh.addEventListener("click", startFresh);
     var back = document.getElementById("btn-back");
@@ -2787,7 +2969,15 @@
     state.skipped = {};
     ((raw && raw.skipped) || []).forEach(function (k) { state.skipped[String(k)] = true; });
     state.firstStop = pack.firstStop || "mini-barn-market";
-    state.active = !!(tourAllowed && resumed.started && !complete());
+    state.startedAt = raw && raw.startedAt || 0;
+    state.endedAt = raw && raw.endedAt || 0;
+    state.milesM = raw && raw.milesM || 0;
+    state.visitOrder = (raw && raw.visitOrder) || [];
+    state.ended = !!(raw && raw.ended);
+    state.revealAt = pack.revealAt || "";
+    state.showStands = pack.showStands === true;
+    state.lineup = pack.lineup || [];
+    state.active = !!(tourAllowed && resumed.started && !complete() && !state.ended);
     if (!state.placeholder) {
       Array.prototype.forEach.call(document.querySelectorAll("[data-ph]"), function (node) {
         if (node.parentNode) node.parentNode.removeChild(node);
