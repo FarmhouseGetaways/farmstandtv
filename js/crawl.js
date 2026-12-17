@@ -116,8 +116,6 @@
     }
     var goNote = document.querySelector(".tour-go-note");
     if (goNote) goNote.hidden = true;
-    var step = document.getElementById("how-step-1");
-    if (step) step.textContent = "Open the map and click Start the tour.";
 
     var ordered = choice.order;
     var total = ordered.length + pack.missing.length;
