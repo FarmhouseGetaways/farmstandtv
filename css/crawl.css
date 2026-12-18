@@ -1870,7 +1870,9 @@ body.crawl .install-tip { padding-top: calc(.65rem + env(safe-area-inset-top)); 
   body.crawl-tour.tour-can-start .stamp-dots { display: none; }
   body.crawl-tour.is-choosing .crawl-title,
   body.crawl-tour.is-choosing .tour-leg,
-  body.crawl-tour.is-choosing .collect-line { display: none !important; }
+  body.crawl-tour.is-choosing .collect-line,
+  body.crawl-tour.is-choosing .map-when,
+  body.crawl-tour.is-choosing .tour-fine { display: none !important; }
   body.crawl-tour.is-choosing #tour-order {
     /* Two full rows, ending above the fixed Start bar so the lower
        handle is not covered or cut off. */

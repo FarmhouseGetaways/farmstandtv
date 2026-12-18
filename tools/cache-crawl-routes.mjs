@@ -108,6 +108,7 @@ west.forEach(function (s) { if (s !== barn) add(barn, s); });
    cover that road when the live routers are down. The street name is
    blanked by compact(), the same way every other saved step is. */
 add({ lat: 33.018, lng: -116.9302, name: "road-whirlwind" }, barn);
+add({ lat: 33.0247, lng: -116.9165, name: "road-vorhees" }, barn);
 
 const routes = {};
 for (let i = 0; i < pairs.length; i++) {

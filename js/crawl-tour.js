@@ -562,6 +562,11 @@
     if (!state.user || !coords || !coords.length) return coords || [];
     var start = { lat: coords[0][0], lng: coords[0][1] };
     if (CrawlLogic.haversine(state.user, start) < 25) return coords;
+    /* The visitor may already be farther along a saved road. Joining
+       them to its first point would draw a line back the way they came. */
+    var off = CrawlLogic.routeOffset(state.user, coords);
+    if (off && off.along > 25) return coords;
+    if (off && off.meters > 40) return coords;
     return [[state.user.lat, state.user.lng]].concat(coords);
   }
 
@@ -1261,7 +1266,7 @@
     state.legLoading = false;
     state.rerouting = false;
     state.nav = parsed;
-    state.nav.coords = lineFromUser(parsed.coords);
+    state.nav.coords = parsed.anchored ? parsed.coords : lineFromUser(parsed.coords);
     state.nav.standName = shown(next);
     state.nav.sells = (next && next.sells) || "";
     if (speakDepart) {
@@ -3184,11 +3189,15 @@
     function frame() {
       if (!drag || !drag.lifted) { scrollRaf = 0; return; }
       var y = drag.yNow;
-      var margin = 72;
-      var maxStep = 16;
+      var list = el.order;
+      var rect = list ? list.getBoundingClientRect() : null;
+      var edge = 36;
+      var maxStep = 14;
       var dy = 0;
-      if (y < margin) dy = -Math.max(2, Math.ceil((margin - y) / margin * maxStep));
-      else if (y > window.innerHeight - margin) dy = Math.max(2, Math.ceil((y - (window.innerHeight - margin)) / margin * maxStep));
+      if (rect && rect.height > edge * 2) {
+        if (y < rect.top + edge) dy = -Math.max(3, Math.ceil((rect.top + edge - y) / edge * maxStep));
+        else if (y > rect.bottom - edge) dy = Math.max(3, Math.ceil((y - (rect.bottom - edge)) / edge * maxStep));
+      }
       if (dy) {
         var box = scroller();
         drag.scrollFixing = true;

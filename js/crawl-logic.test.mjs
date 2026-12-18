@@ -786,6 +786,17 @@ test("planned crawl legs are already saved, and a reroute waits its turn", funct
   for (i = 0; i < eastSlugs.length - 1; i++) has(eastSlugs[i], eastSlugs[i + 1]);
   for (i = 1; i < westSlugs.length; i++) has(westSlugs[0], westSlugs[i]);
   assert.equal(JSON.stringify(cache).toLowerCase().indexOf("handlebar"), -1);
+  var barn = { name: "Mini Barn Market", lat: 33.0217514, lng: -116.9316667 };
+  var mid = L.savedRoadCovering(cache, { lat: 33.0205, lng: -116.92869 }, barn);
+  assert.ok(mid && mid.anchored);
+  assert.ok(mid.meters < 1450 && mid.meters > 1100);
+  assert.ok(mid.coords[0][0] > 33.02);
+  assert.ok(mid.coords.every(function (c) { return c[0] > 33.0195; }));
+  var nearHv = L.savedRoadCovering(cache, { lat: 33.02246, lng: -116.92651 }, barn);
+  assert.ok(nearHv && nearHv.meters < 1100 && nearHv.meters > 800);
+  var east = L.savedRoadCovering(cache, { lat: 33.0247, lng: -116.9165 }, barn);
+  assert.ok(east && east.meters > 2500);
+  assert.ok(east.coords[0][0] > 33.024 && east.coords[0][1] > -116.92);
   var leg = L.cachedLeg(cache,
     { crawlName: "Mini Barn Market" },
     { crawlName: "The Coop Farm Stand" });

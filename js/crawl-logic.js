@@ -1401,7 +1401,63 @@
   /* A saved driving line can stand in when the live routers are down,
      if the person is already on that line. Stand-to-stand legs are not
      used from the middle of the road; those stay for someone at the stand. */
-  var ROAD_COVER_M = 140;
+  var ROAD_COVER_M = 35;
+
+  /* The part of a saved road still in front of the visitor. The line
+     starts beside them and only runs toward the stop. */
+  function roadAhead(route, user) {
+    var off = routeOffset(user, route && route.coords);
+    if (!off || off.meters > ROAD_COVER_M || off.remain < 40) return null;
+    var coords = route.coords;
+    var traveled = 0;
+    var kept = null;
+    var i;
+    for (i = 0; i < coords.length - 1; i++) {
+      var a = { lat: coords[i][0], lng: coords[i][1] };
+      var b = { lat: coords[i + 1][0], lng: coords[i + 1][1] };
+      var seg = haversine(a, b);
+      if (traveled + seg + 0.5 >= off.along) {
+        var t = seg ? (off.along - traveled) / seg : 0;
+        if (t < 0) t = 0;
+        if (t > 1) t = 1;
+        kept = [[user.lat, user.lng]];
+        if (t < 0.98) kept.push([a.lat + (b.lat - a.lat) * t, a.lng + (b.lng - a.lng) * t]);
+        var j;
+        for (j = i + 1; j < coords.length; j++) kept.push(coords[j]);
+        break;
+      }
+      traveled += seg;
+    }
+    if (!kept || kept.length < 2) return null;
+    var shift = off.along;
+    var steps = [];
+    (route.steps || []).forEach(function (s) {
+      if ((Number(s.endM) || 0) <= shift + 0.5) return;
+      var startM = Math.max(0, (Number(s.startM) || 0) - shift);
+      var endM = (Number(s.endM) || 0) - shift;
+      steps.push({
+        type: s.type,
+        modifier: s.modifier,
+        name: s.name,
+        bearing: s.bearing,
+        lat: s.lat,
+        lng: s.lng,
+        distance: Math.max(0, endM - startM),
+        startM: startM,
+        endM: endM
+      });
+    });
+    return {
+      coords: kept,
+      meters: off.remain,
+      seconds: route.meters ? (Number(route.seconds) || 0) * off.remain / route.meters : 0,
+      steps: steps,
+      standName: route.standName || "",
+      fallback: false,
+      cached: true,
+      anchored: true
+    };
+  }
 
   function savedRoadCovering(cache, user, next) {
     if (!located(user) || !located(next) || !cache || !cache.routes) return null;
@@ -1417,18 +1473,13 @@
       if (parts[parts.length - 1] !== dest) continue;
       var hit = cache.routes[key];
       if (!hit || !hit.coords || hit.coords.length < 8) continue;
+      var sliced = roadAhead(hit, user);
+      if (!sliced) continue;
       var off = routeOffset(user, hit.coords);
-      if (!off || off.meters > bestOff || off.remain < 80) continue;
+      if (!off || off.meters > bestOff) continue;
       bestOff = off.meters;
-      best = {
-        coords: hit.coords,
-        meters: hit.meters,
-        seconds: hit.seconds,
-        steps: hit.steps || [],
-        standName: (next.crawlName || next.name) || "",
-        fallback: false,
-        cached: true
-      };
+      sliced.standName = (next.crawlName || next.name) || "";
+      best = sliced;
     }
     if (best && isMiniBarnStop(next) && !arrivesByWhirlwind(best)) return null;
     return best;
