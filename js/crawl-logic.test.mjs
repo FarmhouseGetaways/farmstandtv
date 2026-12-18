@@ -580,6 +580,28 @@ test("turn prompts, off-route rerouting, and arrival follow the leg", function (
   assert.equal(L.departPrompt(route), "Head east on Whirlwind Lane.");
   assert.equal(L.roadName("Handlebar Road"), "");
   assert.equal(L.turnClause({ type: "turn", modifier: "left", name: "Handlebar Road" }), "Turn left");
+  assert.equal(L.isMiniBarnStop({ name: "Mini Barn Market" }), true);
+  assert.equal(L.isMiniBarnStop({ name: "Amor Mi Vida Farm" }), false);
+  assert.equal(L.routeUsesHandlebar({ steps: [{ name: "Handlebar Road", type: "turn" }] }), true);
+  assert.equal(L.routeUsesHandlebar({ steps: [{ name: "Whirlwind Lane", type: "turn" }] }), false);
+  assert.equal(L.arrivesByWhirlwind({
+    steps: [
+      { type: "turn", name: "Highland Valley Road", distance: 400 },
+      { type: "turn", name: "Whirlwind Lane", distance: 200 },
+      { type: "arrive", name: "", distance: 0 }
+    ]
+  }), true);
+  assert.equal(L.arrivesByWhirlwind({
+    steps: [
+      { type: "turn", name: "Handlebar Road", distance: 300 },
+      { type: "arrive", name: "", distance: 0 }
+    ]
+  }), false);
+  assert.equal(L.voiceLineAllowed(L.avoidHandlebarLine()), true);
+  assert.equal(L.voiceLineAllowed("Turn left onto Handlebar Road."), false);
+  assert.equal(L.voiceLineAllowed("Head to Red Barn Ranch."), false);
+  assert.equal(L.avoidHandlebarLine(), "No Handlebar Road. Make sure to turn onto Whirlwind Lane.");
+  assert.equal(/17054|red barn/i.test(L.avoidHandlebarLine()), false);
 
   var spoken = {};
   var said = [];

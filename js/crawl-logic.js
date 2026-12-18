@@ -1029,6 +1029,53 @@
     return s;
   }
 
+  /* Mini Barn Market is on Whirlwind Lane. A point on that lane, north
+     of the stand and south of Highland Valley, so the last stretch of
+     every approach is Whirlwind and not the road beside it. */
+  var WHIRLWIND_APPROACH = { lat: 33.0240, lng: -116.93165 };
+  var AVOID_HANDLEBAR_LINE = "No Handlebar Road. Make sure to turn onto Whirlwind Lane.";
+
+  function isMiniBarnStop(stand) {
+    if (!stand) return false;
+    var n = norm(stand.crawlName || stand.stampName || stand.name || "");
+    return n === "mini barn market";
+  }
+
+  function stepOnHandlebar(step) {
+    return !!(step && /handlebar/i.test(step.name || ""));
+  }
+
+  function routeUsesHandlebar(route) {
+    var steps = (route && route.steps) || [];
+    var i;
+    for (i = 0; i < steps.length; i++) if (stepOnHandlebar(steps[i])) return true;
+    return false;
+  }
+
+  /* The last named road into the stand. A tiny unnamed driveway snap
+     after Whirlwind still counts as entering on Whirlwind. */
+  function arrivesByWhirlwind(route) {
+    var steps = (route && route.steps) || [];
+    var i, name, dist;
+    for (i = steps.length - 1; i >= 0; i--) {
+      if (!steps[i] || steps[i].type === "arrive") continue;
+      name = String(steps[i].name || "");
+      dist = Number(steps[i].distance) || 0;
+      if (/handlebar/i.test(name)) return false;
+      if (/whirlwind/i.test(name)) return true;
+      if (name && dist > 30) return false;
+    }
+    return !routeUsesHandlebar(route);
+  }
+
+  function whirlwindApproach() {
+    return { lat: WHIRLWIND_APPROACH.lat, lng: WHIRLWIND_APPROACH.lng };
+  }
+
+  function avoidHandlebarLine() {
+    return AVOID_HANDLEBAR_LINE;
+  }
+
   function compassName(bearing) {
     if (bearing == null || !isFinite(bearing)) return "";
     var names = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"];
@@ -1043,6 +1090,7 @@
 
   function maneuverSpoken(step) {
     if (!step) return false;
+    if (stepOnHandlebar(step)) return false;
     var type = step.type || "";
     var mod = step.modifier || "";
     if (type === "arrive" || type === "depart") return false;
@@ -1504,6 +1552,7 @@
      the old robot phrase, and a personal name stay out of the audio. */
   function voiceLineAllowed(text) {
     var s = String(text || "");
+    if (voiceText(s) === AVOID_HANDLEBAR_LINE) return true;
     if (/self-guided/i.test(s)) return false;
     if (/red barn/i.test(s)) return false;
     if (/handlebar/i.test(s)) return false;
@@ -1719,6 +1768,7 @@
       "Starting from the East side.",
       "Starting from the West side.",
       "Rerouting.",
+      AVOID_HANDLEBAR_LINE,
       stampSpeech("", null)
     ];
   }
@@ -2044,7 +2094,8 @@
         street: "Arriving",
         distance: progress.distanceToEnd,
         arriving: true,
-        thenText: ""
+        thenText: "",
+        avoidNote: route.avoidHandlebar ? AVOID_HANDLEBAR_LINE : ""
       };
     }
     /* A few yards of unnamed depart is not a turn. Say the road you
@@ -2058,7 +2109,8 @@
         street: head.text,
         distance: progress.distanceToManeuver,
         arriving: false,
-        thenText: thenLine(route, progress, step)
+        thenText: thenLine(route, progress, step),
+        avoidNote: route.avoidHandlebar ? AVOID_HANDLEBAR_LINE : ""
       };
     }
     if (!street) street = turnClause(step);
@@ -2069,7 +2121,8 @@
       street: street,
       distance: progress.distanceToManeuver,
       arriving: false,
-      thenText: thenLine(route, progress, step)
+      thenText: thenLine(route, progress, step),
+      avoidNote: route.avoidHandlebar ? AVOID_HANDLEBAR_LINE : ""
     };
   }
 
@@ -2133,6 +2186,11 @@
     NAV_ARRIVE_M: NAV_ARRIVE_M,
     NAV_OFF_M: NAV_OFF_M,
     roadName: roadName,
+    isMiniBarnStop: isMiniBarnStop,
+    routeUsesHandlebar: routeUsesHandlebar,
+    arrivesByWhirlwind: arrivesByWhirlwind,
+    whirlwindApproach: whirlwindApproach,
+    avoidHandlebarLine: avoidHandlebarLine,
     departPrompt: departPrompt,
     maneuverArrow: maneuverArrow,
     duePrompts: duePrompts,

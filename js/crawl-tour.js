@@ -1077,6 +1077,14 @@
     return 0;
   }
 
+  function showAvoidNote() {
+    var avoid = document.getElementById("nav-avoid");
+    if (!avoid) return;
+    var show = CrawlLogic.isMiniBarnStop(nextStop());
+    avoid.textContent = show ? CrawlLogic.avoidHandlebarLine() : "";
+    avoid.hidden = !show;
+  }
+
   function renderNav() {
     var banner = document.getElementById("nav-banner");
     var guide = document.getElementById("nav-resume");
@@ -1121,6 +1129,7 @@
       if (dist) dist.textContent = "Finding a new way.";
       var holdThen = document.getElementById("nav-then");
       if (holdThen) { holdThen.textContent = ""; holdThen.hidden = true; }
+      showAvoidNote();
       if (arrow) arrow.style.transform = "";
       if (eta) eta.textContent = "";
       if (time) time.textContent = "";
@@ -1133,6 +1142,7 @@
       if (dist) dist.textContent = "";
       var emptyThen = document.getElementById("nav-then");
       if (emptyThen) { emptyThen.textContent = ""; emptyThen.hidden = true; }
+      showAvoidNote();
       if (eta) eta.textContent = "";
       if (time) time.textContent = "";
       return;
@@ -1156,6 +1166,7 @@
       thenLine.textContent = !card.arriving && card.thenText ? card.thenText : "";
       thenLine.hidden = !thenLine.textContent;
     }
+    showAvoidNote();
     if (state.nav) {
       var left = state.navProgress ? state.navProgress.distanceToEnd : state.nav.meters;
       var ratio = state.nav.meters > 1 ? left / state.nav.meters : 1;
@@ -1226,15 +1237,48 @@
   }
 
   function straightNav(next) {
-    var meters = CrawlLogic.haversine(state.user, next);
+    var gate = CrawlLogic.isMiniBarnStop(next) ? CrawlLogic.whirlwindApproach() : null;
+    var coords = gate
+      ? [[state.user.lat, state.user.lng], [gate.lat, gate.lng], [next.lat, next.lng]]
+      : [[state.user.lat, state.user.lng], [next.lat, next.lng]];
+    var meters = 0;
+    var i;
+    for (i = 0; i < coords.length - 1; i++) {
+      meters += CrawlLogic.haversine(
+        { lat: coords[i][0], lng: coords[i][1] },
+        { lat: coords[i + 1][0], lng: coords[i + 1][1] }
+      );
+    }
     return {
       fallback: true,
-      coords: [[state.user.lat, state.user.lng], [next.lat, next.lng]],
+      coords: coords,
       meters: meters,
       seconds: CrawlLogic.estimateSeconds(meters),
-      steps: [],
-      standName: shown(next)
+      steps: gate ? [
+        { type: "depart", modifier: "", name: "Whirlwind Lane", distance: meters, startM: 0, endM: meters }
+      ] : [],
+      standName: shown(next),
+      avoidHandlebar: !!gate
     };
+  }
+
+  function approachPoints(next) {
+    if (!CrawlLogic.isMiniBarnStop(next)) return [state.user, next];
+    var gate = CrawlLogic.whirlwindApproach();
+    return [state.user, gate, next];
+  }
+
+  /* A via point adds an "arrive" in the middle. That is not the stand. */
+  function dropViaArrivals(parsed) {
+    var steps = (parsed && parsed.steps) || [];
+    var out = [];
+    var i;
+    for (i = 0; i < steps.length; i++) {
+      if (steps[i] && steps[i].type === "arrive" && i < steps.length - 1) continue;
+      out.push(steps[i]);
+    }
+    parsed.steps = out;
+    return parsed;
   }
 
   function waitMs(ms) {
@@ -1255,6 +1299,7 @@
   }
 
   function useLeg(parsed, next, speakDepart) {
+    if (CrawlLogic.isMiniBarnStop(next)) parsed.avoidHandlebar = true;
     state.legLoading = false;
     state.rerouting = false;
     state.nav = parsed;
@@ -1274,6 +1319,10 @@
       state.skipDepart = false;
       state.navSpoken.depart = 1;
     } else if (speakDepart) speakDue(true);
+    if (parsed.avoidHandlebar && !state.navSpoken.avoidHandlebar) {
+      state.navSpoken.avoidHandlebar = 1;
+      speak(CrawlLogic.avoidHandlebarLine(), { force: true });
+    }
     renderNav();
     if (state.rerouteUntil && state.rerouteUntil > Date.now()) {
       setTimeout(renderNav, state.rerouteUntil - Date.now() + 30);
@@ -1294,6 +1343,7 @@
     ensureRouteCache().then(function () {
       if (token !== navToken) return null;
       var cached = reason === "reroute" ? null : CrawlLogic.savedLegFromUser(state.routeCache, state.user, state.stands, next);
+      if (cached && CrawlLogic.isMiniBarnStop(next) && (!CrawlLogic.arrivesByWhirlwind(cached) || CrawlLogic.routeUsesHandlebar(cached))) cached = null;
       if (cached) {
         state.navMiss = false;
         state.lastNavFetch = Date.now();
@@ -1305,25 +1355,43 @@
       state.rerouting = reason === "reroute";
       if (state.rerouting) state.rerouteUntil = Date.now() + 1200;
       renderNav();
-      return fetchLiveRoute([state.user, next]);
-    }).then(function (r) {
-      if (!r || token !== navToken) return;
+      return fetchLiveRoute([state.user, next]).then(function (direct) {
+        if (!direct || token !== navToken) return null;
+        var parsed = dropViaArrivals(CrawlLogic.parseOsrmRoute(direct.raw, shown(next)));
+        parsed.fallback = false;
+        parsed.cached = false;
+        if (!CrawlLogic.isMiniBarnStop(next)) return parsed;
+        if (CrawlLogic.arrivesByWhirlwind(parsed) && !CrawlLogic.routeUsesHandlebar(parsed)) return parsed;
+        return fetchLiveRoute(approachPoints(next)).then(function (via) {
+          if (!via || token !== navToken) return null;
+          var second = dropViaArrivals(CrawlLogic.parseOsrmRoute(via.raw, shown(next)));
+          second.fallback = false;
+          second.cached = false;
+          if (CrawlLogic.arrivesByWhirlwind(second) && !CrawlLogic.routeUsesHandlebar(second)) return second;
+          return null;
+        });
+      });
+    }).then(function (parsed) {
+      if (token !== navToken) return;
+      if (!parsed) {
+        useLeg(straightNav(next), next, true);
+        return;
+      }
       state.navMiss = false;
-      var parsed = CrawlLogic.parseOsrmRoute(r.raw, shown(next));
-      parsed.fallback = false;
-      parsed.cached = false;
       useLeg(parsed, next, true);
     }).catch(function () {
       if (token !== navToken) return;
       state.legLoading = false;
       state.rerouting = false;
       state.navMiss = true;
-      if (state.nav && state.nav.coords && state.nav.coords.length > 2) {
+      if (state.nav && state.nav.coords && state.nav.coords.length > 2 &&
+          !(CrawlLogic.isMiniBarnStop(next) && CrawlLogic.routeUsesHandlebar(state.nav))) {
         applyNavProgress();
         renderNav();
         return;
       }
       var cached = CrawlLogic.savedLegFromUser(state.routeCache, state.user, state.stands, next);
+      if (cached && CrawlLogic.isMiniBarnStop(next) && (!CrawlLogic.arrivesByWhirlwind(cached) || CrawlLogic.routeUsesHandlebar(cached))) cached = null;
       useLeg(cached || straightNav(next), next, !cached);
     });
   }
@@ -3003,7 +3071,7 @@
     document.documentElement.classList.add("is-reordering");
     previewLead = "";
     try {
-      if (el.order && el.order.setPointerCapture) el.order.setPointerCapture(drag.pointer);
+      if (document.documentElement.setPointerCapture) document.documentElement.setPointerCapture(drag.pointer);
     } catch (err) {}
     try { if (navigator.vibrate) navigator.vibrate(12); } catch (err2) {}
     stickRow();
@@ -3068,19 +3136,23 @@
     if (!drag || !drag.lifted || !el.order) return;
     drag.xNow = x;
     drag.yNow = y;
-    var rows = el.order.children;
+    var list = el.order;
+    var listRect = list.getBoundingClientRect();
+    var contentY = (y - listRect.top) + list.scrollTop;
+    if (y < listRect.top + 28) contentY = 0;
+    if (y > listRect.bottom - 8) contentY = list.scrollHeight;
+    var rows = list.children;
     var spots = [];
     var i;
     for (i = 0; i < rows.length; i++) {
       if (rows[i] === drag.row) continue;
       if (rows[i].getAttribute("data-visited") === "1") continue;
-      var r = rows[i].getBoundingClientRect();
-      spots.push({ el: rows[i], mid: r.top + r.height / 2 });
+      spots.push({ el: rows[i], mid: rows[i].offsetTop + rows[i].offsetHeight / 2 });
     }
     var target = null;
     var after = false;
     for (i = 0; i < spots.length; i++) {
-      if (y < spots[i].mid) { target = spots[i].el; break; }
+      if (contentY < spots[i].mid) { target = spots[i].el; break; }
     }
     if (!target && spots.length) {
       target = spots[spots.length - 1].el;
