@@ -1235,7 +1235,7 @@ body.crawl-tour.tour-can-start .loc-paused {
 .crawl-map-print {
   color: #F7F4EA;
   padding-block: clamp(3.2rem, 8vw, 5.4rem);
-  scroll-margin-top: 1rem;
+  scroll-margin-top: 8.5rem;
 }
 .crawl-map-print .kicker { color: #F0D78C; }
 .crawl-map-print .display { color: #F7F4EA; }
@@ -1851,6 +1851,7 @@ body.crawl .install-tip { padding-top: calc(.65rem + env(safe-area-inset-top)); 
   .crawl-map-print {
     padding-block: 2.85rem 2.35rem;
   }
+  .crawl-map-print { scroll-margin-top: 9.75rem; }
   .crawl-map-actions { flex-direction: column; }
   .crawl-map-btn { width: 100%; }
   .crawl-map-full { margin-top: 1.05rem; border-radius: 8px; }
