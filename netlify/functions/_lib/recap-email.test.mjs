@@ -48,9 +48,9 @@ test("a recap letter uses the card and leaves the retreat out before the reveal"
 
 test("the retreat line follows the stand name on the preview and after the reveal", function () {
   const preview = prepareRecap(card({ preview: "h4k9mq2x" }), before);
-  assert.match(preview.html, /The Lodge · Mountain retreat pop-up/);
+  assert.match(preview.html, /The Lodge · Farm stand/);
   const opened = prepareRecap(card({ promo: "The Lodge", preview: "" }), after);
-  assert.match(opened.html, /The Lodge · Mountain retreat pop-up/);
+  assert.match(opened.html, /The Lodge · Farm stand/);
   const wrong = prepareRecap(card({ promo: "Pop-up stand", preview: "h4k9mq2x" }), before);
   assert.equal(wrong.html.indexOf("The Lodge"), -1);
   const none = prepareRecap(card({ names: [] }), before);
@@ -98,7 +98,7 @@ test("nothing is called sent unless Resend accepts it", async function () {
   assert.equal(payload[0].from, DEFAULT_FROM);
   assert.deepEqual(payload[0].to, ["visitor@example.com"]);
   assert.equal(payload[0].reply_to, "farmstandtv@gmail.com");
-  assert.match(payload[0].html, /The Lodge · Mountain retreat pop-up/);
+  assert.match(payload[0].html, /The Lodge · Farm stand/);
   assert.equal(sentBody.init.headers.Authorization, "Bearer test-key");
 });
 

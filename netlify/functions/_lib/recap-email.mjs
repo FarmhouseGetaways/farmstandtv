@@ -104,7 +104,7 @@ export function buildRecapEmail(facts, promo) {
     "Come crawl with us",
     "farmstand.tv",
     "Mini Barn Market · Crawl HQ",
-    ...(promo ? [promo + " · Mountain retreat pop-up"] : []),
+    ...(promo ? [promo + " · Farm stand"] : []),
     "Farmhouse Getaways",
   ].join("\n");
 
@@ -142,7 +142,7 @@ export function buildRecapEmail(facts, promo) {
     `<tr><td style="padding:4px 0;${F}font-size:15px;color:${INK};"><b>${esc(label)}.</b> ${esc(value)}</td></tr>`
   ).join("");
   const lodge = promo
-    ? `<div style="${F}font-size:16px;color:${CREAM};margin-top:8px;">${esc(promo)} · Mountain retreat pop-up</div>`
+    ? `<div style="${F}font-size:16px;color:${CREAM};margin-top:8px;">${esc(promo)} · Farm stand</div>`
     : "";
 
   const html = `<!doctype html>

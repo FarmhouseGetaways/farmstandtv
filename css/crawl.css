@@ -581,9 +581,25 @@
   color: #7E1E2E;
   font-size: .68rem;
   font-weight: 700;
-  letter-spacing: .12em;
+  letter-spacing: .08em;
   text-transform: uppercase;
   text-decoration: none;
+}
+@media (max-width: 46rem) {
+  .crawl-card .crawl-links {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: .4rem;
+    width: 100%;
+  }
+  .crawl-card .crawl-links a {
+    justify-content: center;
+    text-align: center;
+    letter-spacing: .04em;
+    line-height: 1.2;
+    padding: .35rem .4rem;
+    white-space: normal;
+  }
 }
 .crawl-links a:hover { text-decoration: underline; }
 .crawl-empty { color: var(--ink-soft); padding: 1rem 0; }
@@ -938,7 +954,10 @@
   }
   .tour-go-wrap .tour-go-note { margin: 0 0 .4rem; }
   .tour-go-wrap .tour-go { max-width: none; }
-  body.crawl.has-tour-go { padding-bottom: 7.4rem; }
+  body.crawl.has-tour-go {
+    padding-bottom: calc(9.5rem + env(safe-area-inset-bottom));
+    scroll-padding-bottom: calc(9.5rem + env(safe-area-inset-bottom));
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
   .road.lit::before { transition: transform 1.15s cubic-bezier(.16, .84, .3, 1); }
@@ -1173,6 +1192,52 @@ body.crawl-tour.tour-can-start .loc-paused {
   color: #1A1408;
 }
 .reorder-hint { margin: 0 0 .45rem; color: #3a2e18; font-size: .95rem; line-height: 1.35; }
+.order-more {
+  flex: none;
+  margin: .15rem 0 0;
+  padding: .15rem 0 .05rem;
+  text-align: center;
+  font-size: .9rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #7E1E2E;
+}
+.order-more[hidden] { display: none !important; }
+.back-crawl { margin: 0 0 .4rem; text-align: center; }
+.back-crawl a {
+  color: #7E1E2E;
+  font-weight: 700;
+  font-size: .92rem;
+  text-decoration: underline;
+  text-underline-offset: .16em;
+}
+.plan-route { margin: .85rem 0 0; text-align: center; }
+.plan-route a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: .7rem 1.3rem;
+  border-radius: 999px;
+  background: #7E1E2E;
+  color: #F6E2A4;
+  font-weight: 700;
+  font-size: 1.05rem;
+  text-decoration: none;
+}
+.order-more::after {
+  content: "";
+  display: inline-block;
+  width: .42rem;
+  height: .42rem;
+  margin-left: .4rem;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-.12rem) rotate(45deg);
+}
+#tour-order.can-scroll {
+  box-shadow: inset 0 -16px 14px -12px rgba(126, 30, 46, .38);
+}
 .stamp-mark.is-skip {
   border-style: solid;
   background: #E4DDD0;
@@ -1335,9 +1400,8 @@ html.is-reordering #tour-order {
   display: block;
   color: var(--ink-faint);
   font-size: .78rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.3;
+  white-space: normal;
 }
 .ord-actions { flex: none; display: flex; flex-direction: column; gap: .25rem; }
 .nudge {
@@ -1874,12 +1938,14 @@ body.crawl .install-tip { padding-top: calc(.65rem + env(safe-area-inset-top)); 
   body.crawl-tour.is-choosing .map-when,
   body.crawl-tour.is-choosing .tour-fine { display: none !important; }
   body.crawl-tour.is-choosing #tour-order {
-    /* Two full rows, ending above the fixed Start bar so the lower
-       handle is not covered or cut off. */
-    max-height: 8.75rem;
-    min-height: 8.5rem;
-    padding-bottom: 0.15rem;
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    padding-bottom: .35rem;
+    overflow: auto;
     overflow-anchor: none;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
   }
 }
 
@@ -2263,13 +2329,70 @@ body.nav-on .leaflet-top.leaflet-left { top: 12.5rem; }
   body.crawl-tour.nav-on .start-ask,
   body.crawl-tour.nav-on .start-help,
   body.crawl-tour.nav-on .nav-keep { display: none !important; }
-  body.crawl-tour.is-choosing .tour-map {
-    position: sticky;
-    top: 0;
-    z-index: 6;
-    height: 34vh;
-    min-height: 210px;
+  body.crawl-tour.is-choosing {
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
   }
+  /* The phone order screen needs the room. Back to the crawl stays. */
+  body.crawl-tour.is-choosing .masthead { display: none; }
+  body.crawl-tour.is-choosing .tour-app {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+  body.crawl-tour.is-choosing .tour-sheet {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+    padding-top: .45rem;
+    padding-bottom: calc(4.35rem + env(safe-area-inset-bottom));
+  }
+  body.crawl-tour.is-choosing .start-ask { margin: .1rem 0 .25rem; }
+  body.crawl-tour.is-choosing .start-help {
+    margin: .15rem 0 .3rem;
+    font-size: .88rem;
+    line-height: 1.3;
+  }
+  body.crawl-tour.is-choosing .start-toggle { margin-bottom: .2rem; }
+  body.crawl-tour.is-choosing .start-opt {
+    min-height: 40px;
+    padding: .35rem .4rem;
+  }
+  body.crawl-tour.is-choosing #order-panel {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    margin-top: .1rem;
+    margin-bottom: 0;
+    overflow: hidden;
+  }
+  body.crawl-tour.is-choosing .order-label { margin-bottom: 0; }
+  body.crawl-tour.is-choosing .reorder-hint {
+    margin: 0 0 .2rem;
+    font-size: .88rem;
+    line-height: 1.3;
+  }
+  body.crawl-tour.is-choosing .tour-map {
+    position: relative;
+    top: auto;
+    z-index: 1;
+    flex: 0 0 auto;
+    height: 16vh;
+    min-height: 96px;
+    max-height: 120px;
+  }
+}
+@media (max-width: 46rem) and (max-height: 720px) {
+  body.crawl-tour.is-choosing .tour-map {
+    height: 13vh;
+    min-height: 80px;
+    max-height: 92px;
+  }
+  body.crawl-tour.is-choosing .start-help { display: none; }
 }
 
 .pin-skip { background: #C4BBA4; color: #3A3428; }
@@ -2600,6 +2723,29 @@ body:has(#pin-card:not([hidden])) .tour-styles { visibility: hidden; }
   body.crawl-tour.tour-can-start .tour-sheet {
     flex: 1 0 auto;
     background: #F7F4EA;
+  }
+  /* Choosing an order: the list fills the space under the map, down to
+     the fixed bar, and scrolls the rest of the stops. */
+  body.crawl-tour.tour-can-start.is-choosing .tour-app {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+  body.crawl-tour.tour-can-start.is-choosing .tour-sheet {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+    padding-bottom: calc(4.35rem + env(safe-area-inset-bottom));
+  }
+  body.crawl-tour.tour-can-start.is-choosing #order-panel {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+  body.crawl-tour.tour-can-start.is-choosing #tour-order {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
   }
   body.crawl-tour.tour-done .tour-status { order: 1; }
   body.crawl-tour.tour-done .stamp-card { order: 2; }

@@ -109,6 +109,55 @@
     return norm(s.name) === want || slugify(s.name) === wantSlug;
   }
 
+  /* Fields written on the crawl lineup replace the feed for this page.
+     Coordinates on the entry are the pin we mean, even when the feed
+     has a nearby stand at a different point. */
+  function tidyCrawlText(value) {
+    return String(value == null ? "" : value)
+      .replace(/Jerkey/g, "Jerky")
+      .replace(/\bcarmel\b/g, "caramel")
+      .replace(/5Pm/g, "5PM")
+      .replace(/highland Valley/g, "Highland Valley");
+  }
+
+  function tidyStandCopy(stand) {
+    if (!stand) return;
+    ["hours", "sells", "address"].forEach(function (key) {
+      if (stand[key]) stand[key] = tidyCrawlText(stand[key]);
+    });
+  }
+
+  function applyCrawlFields(found, entry) {
+    if (!found || !entry || typeof entry !== "object") return;
+    var hours = entry.hours != null ? String(entry.hours).trim() : "";
+    var sells = entry.sells != null ? String(entry.sells).trim() : "";
+    var address = entry.address != null ? String(entry.address).trim() : "";
+    if (hours) found.hours = hours;
+    if (sells) found.sells = sells;
+    if (address) found.address = address;
+    if (entry.lat != null && entry.lng != null && entry.lat !== "" && entry.lng !== "") {
+      var pin = saneStand({ name: found.name, lat: entry.lat, lng: entry.lng });
+      if (located(pin)) {
+        found.lat = pin.lat;
+        found.lng = pin.lng;
+        delete found.outOfRange;
+      }
+    }
+    if (Object.prototype.hasOwnProperty.call(entry, "url")) {
+      var nextUrl = String(entry.url == null ? "" : entry.url).trim();
+      if (nextUrl) found.url = nextUrl;
+      else delete found.url;
+    }
+    if (Object.prototype.hasOwnProperty.call(entry, "facebook")) {
+      var nextFb = String(entry.facebook == null ? "" : entry.facebook).trim();
+      if (nextFb) found.facebook = nextFb;
+      else delete found.facebook;
+    }
+    if (entry.phone != null && String(entry.phone).trim()) {
+      found.phone = String(entry.phone).trim();
+    }
+  }
+
   /* A stand that is not in the directory can carry its own pin.
      Coordinates on the entry are used only when the feed has no stand
      by that name. A shared Instagram handle is not a match in that case,
@@ -162,6 +211,11 @@
         used[standKey(found)] = 1;
         if (bits.name) found.crawlName = bits.name;
         if (bits.instagram) found.crawlInstagram = bits.instagram;
+        /* The crawl entry wins for the pin, the card, and a corrected
+           link. The live feed keeps its own copy. An empty url or
+           facebook on the entry removes that link. */
+        applyCrawlFields(found, entry);
+        tidyStandCopy(found);
         /* stampName is only the ink inside the stamp. The list keeps crawlName. */
         var stampName = (entry && typeof entry === "object") ? String(entry.stampName || "").trim() : "";
         if (stampName && stampName.length <= 80) found.stampName = stampName;
@@ -1496,10 +1550,13 @@
     ];
   }
 
+  /* The name on the list, the map, the directions, and the recap.
+     stampName stays inside the stamp artwork only. */
   function displayName(stand) {
     if (!stand) return "";
-    if (stand.stampName) return String(stand.stampName).trim();
-    return String(stand.crawlName || stand.name || "").trim();
+    var crawl = stand.crawlName != null ? String(stand.crawlName).trim() : "";
+    if (crawl) return crawl;
+    return String(stand.name || "").trim();
   }
 
   function spokenDistance(meters) {

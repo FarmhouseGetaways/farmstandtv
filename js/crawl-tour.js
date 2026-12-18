@@ -135,6 +135,9 @@
   var scrollRaf = 0;
   var HOLD_MS = 360;
   var suppressClick = false;
+  /* A stand opened from the list, before Start. Closing the card keeps
+     the map there. A later redraw must not jump back to stop 1. */
+  var peekDismissed = false;
   var el = {};
 
   function esc(s) {
@@ -185,7 +188,6 @@
   function shown(s) {
     if (!s) return "";
     if (window.CrawlLogic && CrawlLogic.displayName) return CrawlLogic.displayName(s);
-    if (s.stampName) return s.stampName;
     return s.crawlName || s.name || "";
   }
   function isVis(s) { return !!state.visited[keyOf(s)]; }
@@ -332,7 +334,7 @@
     }
     var map = L.map(el.map, { scrollWheelZoom: false, attributionControl: true }).setView(CENTER, 12);
     state.map = map;
-    map.on("click", hidePinCard);
+    map.on("click", dismissPinCard);
     map.createPane("routes");
     map.getPane("routes").style.zIndex = 410;
     map.createPane("you");
@@ -357,13 +359,21 @@
        Refit whatever we last framed, or the pins sit in a grey box. */
     setTimeout(function () {
       map.invalidateSize();
+      var peek = viewingStand();
+      if (peek) {
+        holdPeekView(peek, true);
+        return;
+      }
       if (lastFit && lastFit.length && state.follow) {
         if (lastFit.length === 1) map.setView(lastFit[0], 14, { animate: false });
         else map.fitBounds(lastFit, { padding: [42, 42], maxZoom: 14, animate: false });
         shiftForCover();
       }
     }, 150);
-    window.addEventListener("resize", function () { map.invalidateSize(); });
+    window.addEventListener("resize", function () {
+      map.invalidateSize();
+      settleOrderScroll();
+    });
   }
 
   function setStyle(key) {
@@ -444,10 +454,15 @@
     card.classList.add("is-off");
   }
 
+  function dismissPinCard() {
+    if (!state.active && viewingStand()) peekDismissed = true;
+    hidePinCard();
+  }
+
   function showPinCard(s) {
     var card = document.getElementById("pin-card");
     var body = document.getElementById("pin-card-body");
-    if (!state.active) { hidePinCard(); return; }
+    if (!state.active && !viewingStand()) { hidePinCard(); return; }
     if (!card || !body || !s) return;
     if (s._marker && s._marker.closePopup) s._marker.closePopup();
     body.innerHTML = popupHtml(s);
@@ -469,17 +484,29 @@
     var next = nextStop();
     var onPhone = phoneMap();
     var beforeStart = !state.active && !complete();
+    var peek = beforeStart ? standFromHash() : null;
+    var peekKey = peek ? keyOf(peek) : "";
     state.stands.forEach(function (s, i) {
       s._marker = null;
       if (!CrawlLogic.located(s)) return;
       var isNext = !!(next && keyOf(next) === keyOf(s));
-      if (beforeStart && !isNext) return;
+      var isPeek = !!(peekKey && keyOf(s) === peekKey);
+      /* Before Start, one pin: the stand from the link, or stop 1. */
+      if (beforeStart && peek && !isPeek) return;
+      if (beforeStart && !peek && !isNext) return;
       if (complete() && !isVis(s)) return;
-      var kind = isVis(s) ? "visited" : (isSkipped(s) ? "skip" : (isNext ? "next" : "rest"));
-      var marker = L.marker([s.lat, s.lng], { icon: pinIcon(i + 1, kind, beforeStart && isNext), title: shown(s), zIndexOffset: isNext ? 400 : 0 });
-      if (state.active && onPhone) {
-        marker.on("click", function () { showPinCard(s); });
-      } else if (state.active) {
+      var kind = isVis(s) ? "visited" : (isSkipped(s) ? "skip" : ((isNext || isPeek) ? "next" : "rest"));
+      var marker = L.marker([s.lat, s.lng], {
+        icon: pinIcon(i + 1, kind, beforeStart && (isPeek || isNext)),
+        title: shown(s),
+        zIndexOffset: (isNext || isPeek) ? 400 : 0
+      });
+      if ((state.active || isPeek) && onPhone) {
+        marker.on("click", function () {
+          peekDismissed = false;
+          showPinCard(s);
+        });
+      } else if (state.active || isPeek) {
         marker.bindPopup(popupHtml(s), {
           autoPan: true,
           keepInView: true,
@@ -673,9 +700,60 @@
     return [[state.user.lat, state.user.lng], coords[coords.length - 1]];
   }
 
-  /* Before Start, the map stays on stop 1. A GPS fix must not pan it away. */
+  function hashSlug() {
+    var h = "";
+    try { h = decodeURIComponent((location.hash || "").replace(/^#/, "")); } catch (e) { h = ""; }
+    return h;
+  }
+
+  /* The stand named in the URL, if it is on this order and has a pin.
+     Matches the crawl name and the directory name. The link uses either. */
+  function standFromHash() {
+    var h = hashSlug();
+    if (!h || !state.stands) return null;
+    var i, s, slug;
+    for (i = 0; i < state.stands.length; i++) {
+      s = state.stands[i];
+      if (!s) continue;
+      slug = CrawlLogic.slugify(s.crawlName || s.name);
+      if (slug !== h && CrawlLogic.slugify(s.name) !== h) continue;
+      return CrawlLogic.located(s) ? s : null;
+    }
+    return null;
+  }
+
+  /* Before Start, a stand link is only a look. It does not begin the tour. */
+  function viewingStand() {
+    if (state.active || complete()) return null;
+    return standFromHash();
+  }
+
+  /* Keep the map on the stand from the link. Later redraws call this
+     again and leave the view alone once it is already there. */
+  function holdPeekView(s, force) {
+    if (!state.map || !s || !CrawlLogic.located(s)) return;
+    state.follow = false;
+    var key = "peek:" + keyOf(s);
+    var same = fittedKey === key;
+    fittedKey = key;
+    lastFit = [[s.lat, s.lng]];
+    if (same && !force) return;
+    state.map.invalidateSize();
+    withQuietMap(function () {
+      state.map.setView([s.lat, s.lng], 15, { animate: false });
+      shiftForCover();
+    });
+  }
+
+  /* Before Start, the map stays on stop 1, or on the stand from the
+     link. A GPS fix must not pan it away. No route line yet. */
   function focusFirstPin() {
     if (!state.map || complete()) return;
+    var peek = viewingStand();
+    if (peek) {
+      holdPeekView(peek);
+      return;
+    }
     if (state.navOn && state.user) return;
     var next = nextStop();
     if (!next || !CrawlLogic.located(next)) return;
@@ -2110,6 +2188,9 @@
 
   function returnToSkipped() {
     state.skipped = {};
+    state.lastSkipped = null;
+    state.ended = false;
+    state.endedAt = 0;
     state.active = false;
     state.navOn = false;
     state.nav = null;
@@ -2317,6 +2398,8 @@
   /* While a finger is still down, move the highlighted stop 1 pin.
      The list itself is not rebuilt until the finger lifts. */
   function previewLeadPin() {
+    /* A stand from the link stays on the map while the list is dragged. */
+    if (viewingStand()) return;
     if (!state.map || !state.markers || !el.order || state.active) return;
     var rows = el.order.children;
     var key = "";
@@ -2418,18 +2501,17 @@
   }
 
   function openHash() {
-    var h = "";
-    try { h = decodeURIComponent((location.hash || "").replace(/^#/, "")); } catch (e) { h = ""; }
-    if (!h || !state.active) return;
-    var i, s = null;
-    for (i = 0; i < state.stands.length; i++) {
-      if (CrawlLogic.slugify(state.stands[i].name) === h) { s = state.stands[i]; break; }
-    }
-    if (s && s._marker && state.map) {
-      state.follow = false;
-      state.map.setView([s.lat, s.lng], 15, { animate: !reduced });
+    var s = standFromHash();
+    if (!s || !s._marker || !state.map) return;
+    if (!state.active) {
+      peekDismissed = false;
+      holdPeekView(s, true);
       openStandInfo(s);
+      return;
     }
+    state.follow = false;
+    state.map.setView([s.lat, s.lng], 15, { animate: !reduced });
+    openStandInfo(s);
   }
 
   /* ---- sheet ---- */
@@ -2527,7 +2609,7 @@
         CrawlLogic.standsRevealed({ showStands: state.showStands, revealAt: state.revealAt });
       var promo = open ? String(state.recapPromo || "") : "";
       lodge.hidden = !promo;
-      lodge.textContent = promo ? promo + " · Mountain retreat pop-up" : "";
+      lodge.textContent = promo ? promo + " · Farm stand" : "";
     }
   }
 
@@ -2627,7 +2709,9 @@
     var skippedLeft = skipCount();
     if (back) {
       back.textContent = "Go back to skipped stops";
-      show(back, done && !state.ended && skippedLeft > 0);
+      /* Skipping the last stop marks the tour ended, and End the tour
+         does too. The way back stays on the recap while skips remain. */
+      show(back, !!summary && skippedLeft > 0);
     }
     if (fresh) {
       show(fresh, summary);
@@ -2650,6 +2734,9 @@
     if (skipText && skipStill) skipText.textContent = "Skipped " + state.lastSkipped.name + ".";
 
     if (el.order) {
+      /* Rebuilding the rows must not snap the list back to Mini Barn
+         Market. Keep the place the visitor had scrolled to. */
+      var keptScroll = el.order.scrollTop;
       el.order.innerHTML = state.stands.map(function (s, i) {
         var key = keyOf(s);
         var vis = isVis(s);
@@ -2679,6 +2766,10 @@
             (s.address ? '<span class="ord-addr">' + esc(s.address) + "</span>" : "") +
           "</span>" + side + handle + "</li>";
       }).join("");
+      if (keptScroll) {
+        var maxScroll = Math.max(0, el.order.scrollHeight - el.order.clientHeight);
+        el.order.scrollTop = keptScroll > maxScroll ? maxScroll : keptScroll;
+      }
     }
 
     var toggle = document.getElementById("start-toggle");
@@ -2689,7 +2780,11 @@
     if (ask) ask.hidden = !choosing;
     if (help) {
       help.hidden = !choosing;
-      if (choosing) help.textContent = "Keep this order, or drag a stop to move it. Then tap Start the tour.";
+      if (choosing) {
+        help.textContent = locked
+          ? "Keep this order, or drag a stop to move it."
+          : "Keep this order, or drag a stop to move it. Then tap Start the tour.";
+      }
     }
     var orderPanel = document.getElementById("order-panel");
     if (orderPanel) orderPanel.hidden = summary ? true : (choosing ? false : !state.orderOpen);
@@ -2721,11 +2816,14 @@
         progress
       );
     }
-    if (!state.active) hidePinCard();
+    var peek = viewingStand();
+    if (!state.active && !(peek && !peekDismissed)) hidePinCard();
     paintPaused(summary ? "" : (geo.denied() ? "denied" : geo.banner(Date.now(), state.active && !done)));
 
     renderMarkers();
+    if (peek && !peekDismissed) openStandInfo(peek);
     renderNav();
+    settleOrderScroll();
   }
 
   function beginTour() {
@@ -2839,17 +2937,25 @@
 
   function bind() {
     var pinX = document.getElementById("pin-card-x");
-    if (pinX) pinX.addEventListener("click", hidePinCard);
+    if (pinX) pinX.addEventListener("click", dismissPinCard);
     document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") hidePinCard();
+      if (e.key === "Escape") dismissPinCard();
     });
     var phoneQuery = window.matchMedia("(max-width: 63.99rem)");
     if (phoneQuery.addEventListener) {
       phoneQuery.addEventListener("change", function () {
         hidePinCard();
         renderMarkers();
+        var peek = viewingStand();
+        if (peek && !peekDismissed) openStandInfo(peek);
       });
     }
+    window.addEventListener("hashchange", function () {
+      peekDismissed = false;
+      fittedKey = "";
+      render();
+      refreshRoute();
+    });
     var toggle = document.getElementById("start-toggle");
     if (toggle) toggle.addEventListener("click", function (e) {
       var btn = e.target.closest ? e.target.closest("[data-start]") : null;
@@ -2995,7 +3101,10 @@
 
     document.addEventListener("pointermove", onOrderPointerMove);
     document.addEventListener("pointerup", onOrderPointerUp);
-    if (el.order) el.order.addEventListener("scroll", onOrderScroll, { passive: true });
+    if (el.order) el.order.addEventListener("scroll", function () {
+      onOrderScroll();
+      markOrderScroll();
+    }, { passive: true });
     document.addEventListener("pointercancel", onOrderPointerUp);
 
     document.addEventListener("touchmove", function (e) {
@@ -3116,6 +3225,25 @@
     drag.row.style.transform = "translateY(" + dy.toFixed(1) + "px) scale(1.03)";
   }
 
+  function orderScrollMax(list) {
+    return Math.max(0, list.scrollHeight - list.clientHeight);
+  }
+
+  function setOrderScroll(list, top) {
+    var max = orderScrollMax(list);
+    if (top < 0) top = 0;
+    if (top > max) top = max;
+    if (Math.abs(list.scrollTop - top) < 1) return false;
+    drag.scrollFixing = true;
+    drag.scrollHold = top;
+    list.scrollTop = top;
+    drag.scrollHold = list.scrollTop;
+    drag.scrollFixing = false;
+    return true;
+  }
+
+  /* The finger lands on the row it is over. The top half of a row means
+     "before it", the bottom half means "after it". */
   function placeRow(x, y) {
     if (!drag || !drag.lifted || !el.order) return;
     drag.xNow = x;
@@ -3131,32 +3259,25 @@
     }
     if (!others.length) { stickRow(); return; }
     var listRect = list.getBoundingClientRect();
-    /* The finger scrolls the list from outside the rows. Reordering
-       waits until it is actually over a row. */
     if (y < listRect.top || y >= listRect.bottom) { stickRow(); return; }
-    var scroll = drag.scrollHold != null ? drag.scrollHold : list.scrollTop;
-    var contentY = (y - listRect.top) + scroll - list.clientTop;
-    var holeTop = drag.row.offsetTop;
-    var holeH = drag.row.offsetHeight;
-    if (contentY >= holeTop && contentY < holeTop + holeH) { stickRow(); return; }
     var hit = null;
+    var hitRect = null;
     for (i = 0; i < others.length; i++) {
-      var rowTop = others[i].offsetTop;
-      if (contentY >= rowTop && contentY < rowTop + others[i].offsetHeight) { hit = others[i]; break; }
+      var r = others[i].getBoundingClientRect();
+      if (r.bottom <= listRect.top + 1 || r.top >= listRect.bottom - 1) continue;
+      if (y >= r.top && y < r.bottom) { hit = others[i]; hitRect = r; break; }
     }
-    var placeBefore = true;
-    if (!hit) {
-      hit = contentY < others[0].offsetTop ? others[0] : others[others.length - 1];
-      placeBefore = contentY < others[0].offsetTop;
-    } else if (holeTop < hit.offsetTop) {
-      placeBefore = false;
-    }
+    if (!hit) { stickRow(); return; }
+    var placeBefore = y < (hitRect.top + hitRect.bottom) / 2;
     if (placeBefore && drag.row.nextSibling === hit) { stickRow(); return; }
     if (!placeBefore && hit.nextSibling === drag.row) { stickRow(); return; }
     var heldScroll = list.scrollTop;
     var before = orderSig();
     var prev = positions();
     list.insertBefore(drag.row, placeBefore ? hit : hit.nextSibling);
+    var max = orderScrollMax(list);
+    if (heldScroll > max) heldScroll = max;
+    if (heldScroll < 0) heldScroll = 0;
     if (list.scrollTop !== heldScroll) list.scrollTop = heldScroll;
     drag.scrollHold = list.scrollTop;
     if (orderSig() !== before) {
@@ -3176,12 +3297,22 @@
     return s;
   }
 
-  function scroller() {
-    var list = document.getElementById("tour-order");
-    if (list && list.scrollHeight > list.clientHeight + 8) return list;
-    var sheet = document.getElementById("tour-sheet");
-    if (sheet && sheet.scrollHeight > sheet.clientHeight + 8) return sheet;
-    return window;
+  /* The order list is only as tall as the screen leaves it. Show that
+     more stops sit below, until the last row is in view. */
+  function markOrderScroll() {
+    var list = el.order;
+    var hint = document.getElementById("order-more");
+    if (!list) return;
+    var more = list.scrollHeight > list.clientHeight + 8;
+    var atEnd = !more || (list.scrollTop + list.clientHeight >= list.scrollHeight - 8);
+    var show = more && !atEnd;
+    list.classList.toggle("can-scroll", show);
+    if (hint) hint.hidden = !show;
+  }
+
+  function settleOrderScroll() {
+    markOrderScroll();
+    requestAnimationFrame(markOrderScroll);
   }
 
   function autoScrollStart() {
@@ -3191,21 +3322,15 @@
       var y = drag.yNow;
       var list = el.order;
       var rect = list ? list.getBoundingClientRect() : null;
-      var edge = 36;
-      var maxStep = 14;
+      var edge = rect ? Math.min(72, Math.max(52, rect.height * 0.28)) : 52;
+      var maxStep = 11;
       var dy = 0;
       if (rect && rect.height > edge * 2) {
-        if (y < rect.top + edge) dy = -Math.max(3, Math.ceil((rect.top + edge - y) / edge * maxStep));
-        else if (y > rect.bottom - edge) dy = Math.max(3, Math.ceil((y - (rect.bottom - edge)) / edge * maxStep));
+        if (y < rect.top + edge) dy = -Math.max(4, Math.ceil((rect.top + edge - y) / edge * maxStep));
+        else if (y > rect.bottom - edge) dy = Math.max(4, Math.ceil((y - (rect.bottom - edge)) / edge * maxStep));
       }
-      if (dy) {
-        var box = scroller();
-        drag.scrollFixing = true;
-        if (box === window) window.scrollBy(0, dy);
-        else box.scrollTop += dy;
-        if (box !== window) drag.scrollHold = box.scrollTop;
-        drag.scrollFixing = false;
-        placeRow(drag.xNow, drag.yNow);
+      if (dy && list && list.scrollHeight > list.clientHeight + 4) {
+        if (setOrderScroll(list, list.scrollTop + dy)) placeRow(drag.xNow, drag.yNow);
       }
       scrollRaf = requestAnimationFrame(frame);
     }

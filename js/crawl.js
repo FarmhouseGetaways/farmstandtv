@@ -238,6 +238,8 @@
         }
       }
       if (link && allowed) link.href = (base || "/crawl2026") + "/map/?start=1";
+      var plan = document.getElementById("plan-route");
+      if (plan) plan.setAttribute("href", (base || "/crawl2026") + "/map");
     }
 
     if (!pack.placeholder) {

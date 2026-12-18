@@ -175,6 +175,65 @@ test("the crawl lineup matches stands we already have an address for", function 
   assert.equal(lodge.sells, "Farm stand");
   assert.equal(lodge.logo, undefined);
   assert.equal(lodge.stampName, "The Lodge");
+  var feedLodge = L.matchParticipants(
+    [{
+      name: "The Lodge",
+      lat: 32.999286,
+      lng: -116.947258,
+      address: "17675 Dos Picos Park Road",
+      phone: "7602326999",
+      hours: "Daily",
+      sells: "Pop-up stand"
+    }],
+    config.participants
+  ).matched.filter(function (s) { return s.crawlName === "The Lodge"; })[0];
+  assert.equal(feedLodge.lat, 32.996741);
+  assert.equal(feedLodge.lng, -116.945589);
+  assert.equal(feedLodge.address, "17753 Dos Picos Park Rd, Ramona, CA 92065");
+  assert.equal(feedLodge.hours, "Saturday and Sunday, December 19 and 20, 9 AM to 5 PM");
+  assert.equal(feedLodge.sells, "Farm stand");
+  assert.equal(L.telHref(feedLodge.phone), "tel:+17604408881");
+  assert.equal(L.telHref(barnLogo.phone), "tel:7602326999");
+  var linked = L.matchParticipants(
+    [
+      { name: "Indian Iron Farms", lat: 33.01, lng: -116.93, url: "http://www.indianironfarms.com", instagram: "https://www.instagram.com/indianironfarms/" },
+      { name: "Sophia's Sweet & Savory Kitchen", lat: 33.04, lng: -116.86, facebook: "https://Sophia'sSweet&SavoryKitchen", instagram: "https://www.instagram.com/sophiassweetsavorykitchen/" },
+      { name: "Amor Mi Vida Farm", lat: 33.03, lng: -116.82, url: "https://amormividafarm.net", facebook: "https://www.facebook.com/amormividafarm", instagram: "https://www.instagram.com/amormividafarm/" },
+      { name: "Happy Homestead Farmstand", lat: 33.05, lng: -116.85, url: "https://Happy.Homestead.Ramona.Ca" },
+      { name: "Early Light Farms", lat: 33.037, lng: -116.815, url: "https://earlylightfarms.com/" }
+    ],
+    config.participants
+  ).matched;
+  function byCrawl(name) {
+    return linked.filter(function (s) { return s.crawlName === name; })[0];
+  }
+  assert.equal(byCrawl("Indian Iron Farms").url, "https://www.indianironfarms.com");
+  assert.equal(byCrawl("Sophia's Sweet & Savory Kitchen").facebook, undefined);
+  assert.match(byCrawl("Sophia's Sweet & Savory Kitchen").instagram, /sophiassweetsavorykitchen/);
+  assert.equal(byCrawl("Amor Mi Vida Farm").url, undefined);
+  assert.equal(byCrawl("Amor Mi Vida Farm").facebook, "https://www.facebook.com/amormividafarm");
+  assert.equal(byCrawl("Happy Homestead").url, undefined);
+  assert.equal(byCrawl("Early Light Farms").url, undefined);
+  var spelled = L.matchParticipants(
+    [
+      { name: "Happy Homestead Farmstand", lat: 33.05, lng: -116.85, sells: "Ice cream sandwiches, Jerkey, Granola" },
+      { name: "Sophia's Sweet & Savory Kitchen", lat: 33.04, lng: -116.86, sells: "cookies, salted carmel, Candied Pecans" },
+      { name: "Amor Mi Vida Farm", lat: 33.03, lng: -116.82, hours: "Sun: 10AM - 5Pm" },
+      { name: "Rad Living Ranch", lat: 33.02, lng: -116.9, address: "16796 highland Valley Rd, Ramona, CA 92065" },
+      { name: "The Coop", lat: 33.01, lng: -116.9, hours: "25/7 honor systems." }
+    ],
+    config.participants
+  ).matched;
+  function spelledName(name) {
+    return spelled.filter(function (s) { return s.crawlName === name; })[0];
+  }
+  assert.match(spelledName("Happy Homestead").sells, /Jerky/);
+  assert.equal(spelledName("Happy Homestead").sells.indexOf("Jerkey"), -1);
+  assert.match(spelledName("Sophia's Sweet & Savory Kitchen").sells, /salted caramel/);
+  assert.match(spelledName("Amor Mi Vida Farm").hours, /5PM/);
+  assert.equal(spelledName("Amor Mi Vida Farm").hours.indexOf("5Pm"), -1);
+  assert.match(spelledName("Rad Living Ranch").address, /16796 Highland Valley Rd/);
+  assert.equal(spelledName("The Coop Farm Stand").hours, "25/7 honor systems.");
   var barnAddr = found.matched.filter(function (s) { return s.name === "Mini Barn Market"; })[0];
   assert.ok(barnAddr.address.indexOf("Dos Picos") === -1);
   ["Early Light Farms", "La Hacienda Farm Stand", "MMM Farmstand"].forEach(function (name) {
@@ -925,7 +984,12 @@ test("a directory logo is used in the stamp, and a stand without one falls back 
 });
 
 test("the host speaks from the tap, and only mentions goods we actually have", function () {
-  assert.equal(L.displayName({ stampName: "The Coop", crawlName: "The Coop Farm Stand", name: "The Coop" }), "The Coop");
+  assert.equal(L.displayName({ stampName: "The Coop", crawlName: "The Coop Farm Stand", name: "The Coop" }), "The Coop Farm Stand");
+  assert.equal(L.displayName({ stampName: "MMM Farmstand", crawlName: "MMM Farm Stand", name: "MMM Farmstand" }), "MMM Farm Stand");
+  assert.equal(L.displayName({ stampName: "Heartmamabrew", crawlName: "Heart Mama Brew", name: "Heartmamabrew" }), "Heart Mama Brew");
+  assert.equal(L.displayName({ stampName: "The Corner Coop & Bakery", crawlName: "The Corner Coop and Bakery", name: "The Corner Coop & Bakery" }), "The Corner Coop and Bakery");
+  assert.equal(L.displayName({ stampName: "Magnolia Lane Market Farmstand", crawlName: "Magnolia Lane Market", name: "Magnolia Ln Market" }), "Magnolia Lane Market");
+  assert.equal(L.stampMarkup({ crawlName: "The Corner Coop and Bakery", stampName: "The Corner Coop & Bakery" }, { id: "ink" }).indexOf(" and ") === -1, true);
   var welcome = L.welcomeLine("Mini Barn Market", 3200);
   assert.match(welcome, /^Welcome to the Ramona Farm Stand Christmas Crawl!/);
   assert.match(welcome, /Your first stop is Mini Barn Market, about 2 miles away\. Let's go!/);
