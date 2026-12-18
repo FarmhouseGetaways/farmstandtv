@@ -2345,7 +2345,8 @@
     document.body.classList.toggle("tour-is-locked", locked);
     document.body.classList.toggle("tour-done", !!summary);
     document.body.classList.toggle("is-fresh", !state.active && !done && !state.welcomed && nVis === 0 && skipCount() === 0);
-    if (!state.active && !done && (state.welcomed || nVis > 0)) setStatus(welcomeBack(nVis));
+    if (summary) setStatus("");
+    else if (!state.active && !done && (state.welcomed || nVis > 0)) setStatus(welcomeBack(nVis));
     show(el.end, state.active && !summary);
     var endTourBtn = document.getElementById("btn-end-tour");
     show(endTourBtn, !summary && (state.active || state.welcomed));
