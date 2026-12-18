@@ -38,6 +38,17 @@ test("a positive Ramona longitude is treated as a missing minus sign", function 
   assert.equal(far.outOfRange, true);
 });
 
+test("routeOffset is on the public helper and measures a point on the line", function () {
+  assert.equal(typeof L.routeOffset, "function");
+  var off = L.routeOffset({ lat: 33.02, lng: -116.93 }, [[33.02, -116.93], [33.03, -116.93]]);
+  assert.ok(off);
+  assert.ok(off.meters < 5);
+  assert.ok(off.along < 30);
+  var ahead = L.routeOffset({ lat: 33.025, lng: -116.93 }, [[33.02, -116.93], [33.03, -116.93]]);
+  assert.ok(ahead.along > 400);
+  assert.ok(ahead.remain > 0);
+});
+
 test("haversine and bearing agree with a north and an east step", function () {
   var d = L.haversine({ lat: 33, lng: -116 }, { lat: 34, lng: -116 });
   assert.ok(d > 110000 && d < 112000);

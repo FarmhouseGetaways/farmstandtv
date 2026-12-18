@@ -2414,6 +2414,7 @@
     cachedLeg: cachedLeg,
     savedLegFromUser: savedLegFromUser,
     savedRoadCovering: savedRoadCovering,
+    routeOffset: routeOffset,
     SAVED_LEG_NEAR_M: SAVED_LEG_NEAR_M,
     routeAttemptPlan: routeAttemptPlan,
     displayName: displayName,

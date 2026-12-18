@@ -136,7 +136,10 @@
   var followRaf = 0;
   var followGoal = null;
   var followZoomGoal = 16;
-  var followStamp = 0;
+  var followFrom = null;
+  var followFromZoom = 16;
+  var followT0 = 0;
+  var followDur = 1000;
   var voiceEl = null;
   var HOLD_MS = 360;
   var suppressClick = false;
@@ -1577,6 +1580,7 @@
     if (followRaf) cancelAnimationFrame(followRaf);
     followRaf = 0;
     followGoal = null;
+    followFrom = null;
   }
 
   /* Where the map center has to sit so the car stays low on the screen,
@@ -1611,36 +1615,27 @@
 
   function glideFollow(now) {
     followRaf = 0;
-    if (!state.follow || !state.map || !state.navOn || !followGoal) return;
+    if (!state.follow || !state.map || !state.navOn || !followGoal || !followFrom) return;
     var map = state.map;
-    var cur = map.getCenter();
-    var goal = followGoal;
-    var z = map.getZoom();
-    var dz = followZoomGoal - z;
-    var a = map.latLngToContainerPoint(cur);
-    var b = map.latLngToContainerPoint(goal);
-    var dist = Math.hypot(b.x - a.x, b.y - a.y);
-    if (dist < 1 && Math.abs(dz) < 0.02) return;
     var t = now || (window.performance && performance.now ? performance.now() : Date.now());
-    var dt = followStamp ? Math.min(48, t - followStamp) : 16;
-    followStamp = t;
-    if (dt < 1) dt = 16;
-    var k = 1 - Math.exp(-dt / 280);
-    if (k > 0.4) k = 0.4;
+    var u = followDur > 0 ? (t - followT0) / followDur : 1;
+    if (u < 0) u = 0;
+    if (u > 1) u = 1;
+    var lat = followFrom.lat + (followGoal.lat - followFrom.lat) * u;
+    var lng = followFrom.lng + (followGoal.lng - followFrom.lng) * u;
+    var z = followFromZoom + (followZoomGoal - followFromZoom) * u;
     withQuietMap(function () {
-      map.setView(
-        [cur.lat + (goal.lat - cur.lat) * k, cur.lng + (goal.lng - cur.lng) * k],
-        z + dz * k,
-        { animate: false }
-      );
+      map.setView([lat, lng], z, { animate: false });
     });
-    followRaf = requestAnimationFrame(glideFollow);
+    /* Keep going until this fix's time is used up, so the map does not
+       finish early and sit still until the next GPS update. */
+    if (u < 1) followRaf = requestAnimationFrame(glideFollow);
   }
 
   function followDriver() {
-    /* A new fix only moves the goal. The map eases toward it, so a
-       once-a-second GPS update does not jump. A finger on the map
-       turns follow off and the glide stops. */
+    /* Each GPS fix starts a steady glide that lasts about as long as
+       the gap since the previous fix. North stays up. A finger on the
+       map turns follow off and the glide stops. */
     if (!state.follow || !state.map || !state.user || !state.navOn) {
       stopFollowGlide();
       return;
@@ -1648,16 +1643,22 @@
     var target = followTarget();
     if (!target) return;
     if (!state.navZoomed || state.map.getZoom() < 15) state.navZoomed = true;
-    followZoomGoal = target.zoom;
-    var here = state.map.latLngToContainerPoint(state.map.getCenter());
-    var there = state.map.latLngToContainerPoint(target.ll);
+    var map = state.map;
+    var here = map.latLngToContainerPoint(map.getCenter());
+    var there = map.latLngToContainerPoint(target.ll);
     var dist = Math.hypot(there.x - here.x, there.y - here.y);
+    if (dist < 1 && Math.abs(map.getZoom() - target.zoom) < 0.02) return;
+    var now = window.performance && performance.now ? performance.now() : Date.now();
+    var gap = followT0 ? now - followT0 : 1000;
+    if (gap < 700) gap = 700;
+    if (gap > 1500) gap = 1000;
+    followFrom = map.getCenter();
+    followFromZoom = map.getZoom();
     followGoal = target.ll;
-    if (dist < 1 && Math.abs(state.map.getZoom() - target.zoom) < 0.02) return;
-    if (!followRaf) {
-      followStamp = 0;
-      followRaf = requestAnimationFrame(glideFollow);
-    }
+    followZoomGoal = target.zoom;
+    followT0 = now;
+    followDur = gap;
+    if (!followRaf) followRaf = requestAnimationFrame(glideFollow);
   }
 
   /* Compass bearing of the road still ahead, so a "head out" arrow
@@ -1740,10 +1741,12 @@
     updateLegReadout();
     if (state.navOn) {
       maybeReroute();
-      if (state.nav && state.nav.coords && !state.rerouting) drawLive(coordsAhead(state.nav.coords));
       if (!state.rerouting) speakDue(false);
       renderNav();
       followDriver();
+      /* The road line is last. A problem drawing it must not skip the
+         voice prompt or the camera move for this fix. */
+      if (state.nav && state.nav.coords && !state.rerouting) drawLive(coordsAhead(state.nav.coords));
     } else if (firstFix && !state.active) {
       refreshRoute();
     }
