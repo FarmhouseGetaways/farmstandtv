@@ -140,6 +140,8 @@
   var followFromZoom = 16;
   var followT0 = 0;
   var followDur = 1000;
+  var shownFrom = null;
+  var shownTo = null;
   var voiceEl = null;
   var HOLD_MS = 360;
   var suppressClick = false;
@@ -563,6 +565,10 @@
     var ll = [state.user.lat, state.user.lng];
     if (!state.you) {
       state.you = L.marker(ll, { icon: youIcon(), pane: "you", zIndexOffset: 800, title: "You are here" }).addTo(state.map);
+    } else if (state.navOn && state.follow) {
+      /* The follow glide owns this marker for the whole gap between
+         GPS fixes. A second ease here finishes early and the car slides. */
+      state.you.setIcon(youIcon());
     } else {
       glideYou(ll);
       state.you.setIcon(youIcon());
@@ -627,8 +633,10 @@
   }
 
   function paintGuide(group, coords) {
-    paintLine(group, coords, { color: "#5E1622", weight: 14, opacity: 0.45, lineCap: "round", lineJoin: "round" });
-    paintLine(group, coords, { color: "#E4C56A", weight: 8, opacity: 1, lineCap: "round", lineJoin: "round" });
+    /* smoothFactor 0 keeps the bend at the next turn. The default
+       simplify was dropping it once the line was clipped to the screen. */
+    paintLine(group, coords, { color: "#5E1622", weight: 14, opacity: 0.45, lineCap: "round", lineJoin: "round", smoothFactor: 0 });
+    paintLine(group, coords, { color: "#E4C56A", weight: 8, opacity: 1, lineCap: "round", lineJoin: "round", smoothFactor: 0 });
   }
 
   function paintDone(group, coords) {
@@ -1581,6 +1589,8 @@
     followRaf = 0;
     followGoal = null;
     followFrom = null;
+    shownFrom = null;
+    shownTo = null;
   }
 
   /* Where the map center has to sit so the car stays low on the screen,
@@ -1601,22 +1611,58 @@
     var visibleH = size.y - visibleTop;
     if (visibleH < 80) return null;
     var x = size.x / 2;
-    var y = visibleTop + visibleH * 0.72;
-    if (state.heading != null && isFinite(state.heading)) {
-      var rad = state.heading * Math.PI / 180;
-      x -= Math.sin(rad) * 64;
-      y += Math.cos(rad) * 64;
+    var y = visibleTop + visibleH * 0.62;
+    /* Sit back along the road still to be driven, and stay inside the
+       band under the banner. The phone's heading points the other way
+       once the driver has gone straight through a turn, and following
+       that heading leaves only the piece already driven on screen. */
+    var bearing = bearingAhead(140);
+    if ((bearing == null || !isFinite(bearing)) && state.heading != null && isFinite(state.heading)) {
+      bearing = state.heading;
     }
+    if (bearing != null && isFinite(bearing)) {
+      var rad = bearing * Math.PI / 180;
+      var fx = Math.sin(rad);
+      var fy = -Math.cos(rad);
+      var back = Math.min(size.x, visibleH) * 0.28;
+      x = size.x / 2 - fx * back;
+      y = visibleTop + visibleH * 0.58 - fy * back;
+    }
+    var margin = 28;
+    if (x < margin) x = margin;
+    if (x > size.x - margin) x = size.x - margin;
+    if (y < visibleTop + margin) y = visibleTop + margin;
+    if (y > size.y - margin) y = size.y - margin;
     var userPx = map.project(ll, zoom);
     var half = size.divideBy(2);
     var goalPx = userPx.add(L.point(half.x - x, half.y - y));
     return { ll: map.unproject(goalPx, zoom), zoom: zoom };
   }
 
+  /* Leaflet's setView snaps the pane to a whole pixel. The leftover
+     fraction is applied on the pane itself so the map keeps moving on
+     the frames in between those pixels. */
+  function placeFollowFrame(lat, lng, zoom) {
+    var map = state.map;
+    withQuietMap(function () {
+      map.setView([lat, lng], zoom, { animate: false });
+    });
+    if (!map.project || !map._getMapPanePos) return;
+    var want = map.project([lat, lng], zoom);
+    var got = map.project(map.getCenter(), zoom);
+    var dx = want.x - got.x;
+    var dy = want.y - got.y;
+    if (!isFinite(dx) || !isFinite(dy)) return;
+    if (Math.abs(dx) < 0.02 && Math.abs(dy) < 0.02) return;
+    var pos = map._getMapPanePos();
+    var pane = map.getPane("mapPane");
+    if (!pane || !pos) return;
+    pane.style.transform = "translate3d(" + (pos.x - dx) + "px," + (pos.y - dy) + "px,0)";
+  }
+
   function glideFollow(now) {
     followRaf = 0;
     if (!state.follow || !state.map || !state.navOn || !followGoal || !followFrom) return;
-    var map = state.map;
     var t = now || (window.performance && performance.now ? performance.now() : Date.now());
     var u = followDur > 0 ? (t - followT0) / followDur : 1;
     if (u < 0) u = 0;
@@ -1624,9 +1670,13 @@
     var lat = followFrom.lat + (followGoal.lat - followFrom.lat) * u;
     var lng = followFrom.lng + (followGoal.lng - followFrom.lng) * u;
     var z = followFromZoom + (followZoomGoal - followFromZoom) * u;
-    withQuietMap(function () {
-      map.setView([lat, lng], z, { animate: false });
-    });
+    placeFollowFrame(lat, lng, z);
+    if (state.you && shownFrom && shownTo) {
+      state.you.setLatLng([
+        shownFrom.lat + (shownTo.lat - shownFrom.lat) * u,
+        shownFrom.lng + (shownTo.lng - shownFrom.lng) * u
+      ]);
+    }
     /* Keep going until this fix's time is used up, so the map does not
        finish early and sit still until the next GPS update. */
     if (u < 1) followRaf = requestAnimationFrame(glideFollow);
@@ -1634,8 +1684,9 @@
 
   function followDriver() {
     /* Each GPS fix starts a steady glide that lasts about as long as
-       the gap since the previous fix. North stays up. A finger on the
-       map turns follow off and the glide stops. */
+       the gap since the previous fix. The car marker uses the same
+       clock, so it stays put on the screen while the map moves. North
+       stays up. A finger on the map turns follow off and the glide stops. */
     if (!state.follow || !state.map || !state.user || !state.navOn) {
       stopFollowGlide();
       return;
@@ -1647,15 +1698,19 @@
     var here = map.latLngToContainerPoint(map.getCenter());
     var there = map.latLngToContainerPoint(target.ll);
     var dist = Math.hypot(there.x - here.x, there.y - here.y);
-    if (dist < 1 && Math.abs(map.getZoom() - target.zoom) < 0.02) return;
     var now = window.performance && performance.now ? performance.now() : Date.now();
     var gap = followT0 ? now - followT0 : 1000;
-    if (gap < 700) gap = 700;
-    if (gap > 1500) gap = 1000;
+    if (gap < 400) gap = 400;
+    if (gap > 1500) gap = 1500;
+    var carFrom = state.you ? state.you.getLatLng() : null;
+    var carMoved = !carFrom || Math.abs(carFrom.lat - state.user.lat) + Math.abs(carFrom.lng - state.user.lng) > 1e-8;
+    if (dist < 1 && Math.abs(map.getZoom() - target.zoom) < 0.02 && !carMoved) return;
     followFrom = map.getCenter();
     followFromZoom = map.getZoom();
     followGoal = target.ll;
     followZoomGoal = target.zoom;
+    shownFrom = carFrom ? { lat: carFrom.lat, lng: carFrom.lng } : { lat: state.user.lat, lng: state.user.lng };
+    shownTo = { lat: state.user.lat, lng: state.user.lng };
     followT0 = now;
     followDur = gap;
     if (!followRaf) followRaf = requestAnimationFrame(glideFollow);
@@ -1663,9 +1718,14 @@
 
   /* Compass bearing of the road still ahead, so a "head out" arrow
      matches the line on the map. Up on the arrow is north. */
-  function bearingAhead() {
+  /* Compass bearing of the road still ahead. reach is how far down that
+     road to look. The banner arrow uses a short reach so it matches the
+     next turn. The camera uses a longer one so the line to the stop, not
+     only the spur already driven, sits in the forward part of the screen. */
+  function bearingAhead(reach) {
     var coords = state.nav && state.nav.coords;
     if (!state.user || !coords || coords.length < 2) return null;
+    var need = reach || 70;
     var traveled = 0;
     var start = 0;
     var along = state.navProgress && isFinite(state.navProgress.along) ? state.navProgress.along : 0;
@@ -1685,7 +1745,7 @@
       var b = { lat: coords[i + 1][0], lng: coords[i + 1][1] };
       hop += CrawlLogic.haversine(i === start ? from : { lat: coords[i][0], lng: coords[i][1] }, b);
       goal = b;
-      if (hop >= 70) break;
+      if (hop >= need) break;
     }
     if (!goal) return null;
     return CrawlLogic.bearing(state.user, goal);
@@ -1745,8 +1805,10 @@
       renderNav();
       followDriver();
       /* The road line is last. A problem drawing it must not skip the
-         voice prompt or the camera move for this fix. */
-      if (state.nav && state.nav.coords && !state.rerouting) drawLive(coordsAhead(state.nav.coords));
+         voice prompt or the camera move for this fix. Keep drawing while
+         a new route is on the way, or the old line stays behind the car
+         and Leaflet clips it to an empty path. */
+      if (state.nav && state.nav.coords) drawLive(coordsAhead(state.nav.coords));
     } else if (firstFix && !state.active) {
       refreshRoute();
     }
