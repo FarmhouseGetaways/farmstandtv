@@ -1308,6 +1308,11 @@
         useLeg(cached, next, true);
         return { kept: true };
       }
+      var cover = reason === "reroute" ? null : CrawlLogic.savedRoadCovering(state.routeCache, state.user, next);
+      if (cover) {
+        state.navMiss = false;
+        useLeg(cover, next, true);
+      }
       state.legLoading = true;
       state.lastNavFetch = Date.now();
       state.rerouting = reason === "reroute";
@@ -1347,6 +1352,7 @@
       }
       var saved = CrawlLogic.savedLegFromUser(state.routeCache, state.user, state.stands, next);
       if (saved && CrawlLogic.isMiniBarnStop(next) && !CrawlLogic.arrivesByWhirlwind(saved)) saved = null;
+      if (!saved) saved = CrawlLogic.savedRoadCovering(state.routeCache, state.user, next);
       if (saved && saved.coords && saved.coords.length > 8) {
         useLeg(saved, next, true);
         return;
@@ -2984,6 +2990,7 @@
 
     document.addEventListener("pointermove", onOrderPointerMove);
     document.addEventListener("pointerup", onOrderPointerUp);
+    if (el.order) el.order.addEventListener("scroll", onOrderScroll, { passive: true });
     document.addEventListener("pointercancel", onOrderPointerUp);
 
     document.addEventListener("touchmove", function (e) {
@@ -3036,6 +3043,7 @@
     if (!drag || drag.lifted) return;
     if (drag.timer) { clearTimeout(drag.timer); drag.timer = null; }
     drag.lifted = true;
+    drag.scrollHold = el.order ? el.order.scrollTop : 0;
     drag.row.classList.add("is-lifted");
     document.documentElement.classList.add("is-reordering");
     previewLead = "";
@@ -3062,7 +3070,9 @@
   }
 
   function flipRows(prev) {
-    if (reduced) return;
+    /* While the finger is down, rows must stay where the layout puts
+       them. A slide makes the row under the finger one slot off. */
+    if (reduced || (drag && drag.lifted)) return;
     var i;
     for (i = 0; i < prev.length; i++) {
       var node = prev[i].el;
@@ -3101,73 +3111,54 @@
     drag.row.style.transform = "translateY(" + dy.toFixed(1) + "px) scale(1.03)";
   }
 
-  /* Layout box, ignoring the short slide that plays after a move.
-     The drop uses this so a finger in the middle of the list lands on
-     the row under it, including while the list is scrolled. */
-  function rowLayoutBox(row) {
-    var rect = row.getBoundingClientRect();
-    var ty = 0;
-    var tr = "";
-    try { tr = window.getComputedStyle(row).transform || ""; } catch (e) { tr = ""; }
-    var m = /matrix\(([^)]+)\)/.exec(tr);
-    if (m) {
-      var parts = m[1].split(",");
-      if (parts.length >= 6) ty = parseFloat(parts[5]) || 0;
-    }
-    return { top: rect.top - ty, height: rect.height };
-  }
-
   function placeRow(x, y) {
     if (!drag || !drag.lifted || !el.order) return;
     drag.xNow = x;
     drag.yNow = y;
-    var rows = el.order.children;
-    var boxes = [];
+    var list = el.order;
+    var rows = list.children;
+    var others = [];
     var i;
     for (i = 0; i < rows.length; i++) {
       if (rows[i] === drag.row) continue;
       if (rows[i].getAttribute("data-visited") === "1") continue;
-      var box = rowLayoutBox(rows[i]);
-      boxes.push({ el: rows[i], top: box.top, bottom: box.top + box.height });
+      others.push(rows[i]);
     }
-    if (!boxes.length) { stickRow(); return; }
+    if (!others.length) { stickRow(); return; }
+    var listRect = list.getBoundingClientRect();
+    /* The finger scrolls the list from outside the rows. Reordering
+       waits until it is actually over a row. */
+    if (y < listRect.top || y >= listRect.bottom) { stickRow(); return; }
+    var scroll = drag.scrollHold != null ? drag.scrollHold : list.scrollTop;
+    var contentY = (y - listRect.top) + scroll - list.clientTop;
+    var holeTop = drag.row.offsetTop;
+    var holeH = drag.row.offsetHeight;
+    if (contentY >= holeTop && contentY < holeTop + holeH) { stickRow(); return; }
     var hit = null;
-    var placeBefore = false;
-    if (y < boxes[0].top) {
-      hit = boxes[0].el;
-      placeBefore = true;
-    } else if (y >= boxes[boxes.length - 1].bottom) {
-      hit = boxes[boxes.length - 1].el;
-      placeBefore = false;
-    } else {
-      for (i = 0; i < boxes.length; i++) {
-        if (y >= boxes[i].top && y < boxes[i].bottom) {
-          hit = boxes[i].el;
-          break;
-        }
-      }
-      if (hit) {
-        /* Take that row's slot. Coming from above, the hole closing
-           would leave the card one row high unless it is inserted
-           after the row under the finger. */
-        var dragIndex = Array.prototype.indexOf.call(rows, drag.row);
-        var hitIndex = Array.prototype.indexOf.call(rows, hit);
-        if (dragIndex < hitIndex) placeBefore = false;
-        else if (dragIndex > hitIndex) placeBefore = true;
-        else hit = null;
-      }
+    for (i = 0; i < others.length; i++) {
+      var rowTop = others[i].offsetTop;
+      if (contentY >= rowTop && contentY < rowTop + others[i].offsetHeight) { hit = others[i]; break; }
     }
-    if (hit) {
-      var parent = drag.row.parentNode;
-      var before = orderSig();
-      var prev = positions();
-      parent.insertBefore(drag.row, placeBefore ? hit : hit.nextSibling);
-      if (orderSig() !== before) {
-        renumberRows();
-        flipRows(prev);
-        drag.moved = true;
-        previewLeadPin();
-      }
+    var placeBefore = true;
+    if (!hit) {
+      hit = contentY < others[0].offsetTop ? others[0] : others[others.length - 1];
+      placeBefore = contentY < others[0].offsetTop;
+    } else if (holeTop < hit.offsetTop) {
+      placeBefore = false;
+    }
+    if (placeBefore && drag.row.nextSibling === hit) { stickRow(); return; }
+    if (!placeBefore && hit.nextSibling === drag.row) { stickRow(); return; }
+    var heldScroll = list.scrollTop;
+    var before = orderSig();
+    var prev = positions();
+    list.insertBefore(drag.row, placeBefore ? hit : hit.nextSibling);
+    if (list.scrollTop !== heldScroll) list.scrollTop = heldScroll;
+    drag.scrollHold = list.scrollTop;
+    if (orderSig() !== before) {
+      renumberRows();
+      flipRows(prev);
+      drag.moved = true;
+      previewLeadPin();
     }
     stickRow();
   }
@@ -3200,13 +3191,26 @@
       else if (y > window.innerHeight - margin) dy = Math.max(2, Math.ceil((y - (window.innerHeight - margin)) / margin * maxStep));
       if (dy) {
         var box = scroller();
+        drag.scrollFixing = true;
         if (box === window) window.scrollBy(0, dy);
         else box.scrollTop += dy;
+        if (box !== window) drag.scrollHold = box.scrollTop;
+        drag.scrollFixing = false;
         placeRow(drag.xNow, drag.yNow);
       }
       scrollRaf = requestAnimationFrame(frame);
     }
     scrollRaf = requestAnimationFrame(frame);
+  }
+
+  /* The list scrolls itself by about one row when a card moves upward.
+     That puts the finger over the card that just slipped. Undo it. */
+  function onOrderScroll() {
+    if (!drag || !drag.lifted || drag.scrollHold == null || !el.order || drag.scrollFixing) return;
+    if (Math.abs(el.order.scrollTop - drag.scrollHold) <= 1) return;
+    drag.scrollFixing = true;
+    el.order.scrollTop = drag.scrollHold;
+    drag.scrollFixing = false;
   }
 
   function onOrderPointerMove(e) {

@@ -1240,6 +1240,10 @@ html.is-reordering #tour-order {
   touch-action: none;
   overscroll-behavior: none;
 }
+#tour-order {
+  position: relative;
+  overflow-anchor: none;
+}
 .tour-order li.is-lifted {
   position: relative;
   z-index: 5;
@@ -1868,8 +1872,12 @@ body.crawl .install-tip { padding-top: calc(.65rem + env(safe-area-inset-top)); 
   body.crawl-tour.is-choosing .tour-leg,
   body.crawl-tour.is-choosing .collect-line { display: none !important; }
   body.crawl-tour.is-choosing #tour-order {
-    max-height: calc(100dvh - 38rem);
-    min-height: 9rem;
+    /* Two full rows, ending above the fixed Start bar so the lower
+       handle is not covered or cut off. */
+    max-height: 8.75rem;
+    min-height: 8.5rem;
+    padding-bottom: 0.15rem;
+    overflow-anchor: none;
   }
 }
 

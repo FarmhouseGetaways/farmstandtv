@@ -1148,6 +1148,18 @@
   function departPrompt(route) {
     var steps = (route && route.steps) || [];
     if (!steps.length || steps[0].type !== "depart") return "Head out.";
+    var first = steps[0];
+    var nextNamed = null;
+    var i;
+    for (i = 1; i < steps.length; i++) {
+      if (steps[i].type === "arrive") break;
+      if (maneuverSpoken(steps[i]) && roadName(steps[i].name)) { nextNamed = steps[i]; break; }
+    }
+    /* A long stretch with no street name is the road we do not announce.
+       The first thing to say is the turn off it, not the road after. */
+    if ((stepOnHandlebar(first) || !roadName(first.name)) && (Number(first.distance) || 0) > 80 && nextNamed) {
+      return turnClause(nextNamed) + ".";
+    }
     return headCue(route).text + ".";
   }
 
@@ -1363,6 +1375,63 @@
     });
     if (!best) return null;
     return cachedLeg(cache, best, next);
+  }
+
+  /* How far the person is from a saved road line, and how much of that
+     line is still ahead of them. */
+  function routeOffset(user, coords) {
+    if (!located(user) || !coords || coords.length < 2) return null;
+    var best = null;
+    var traveled = 0;
+    var i;
+    for (i = 0; i < coords.length - 1; i++) {
+      var a = { lat: coords[i][0], lng: coords[i][1] };
+      var b = { lat: coords[i + 1][0], lng: coords[i + 1][1] };
+      var proj = projectPoint(user, a, b);
+      var along = traveled + proj.t * proj.segMeters;
+      if (!best || proj.meters < best.meters) best = { meters: proj.meters, along: along };
+      traveled += proj.segMeters;
+    }
+    if (!best) return null;
+    best.total = traveled;
+    best.remain = Math.max(0, traveled - best.along);
+    return best;
+  }
+
+  /* A saved driving line can stand in when the live routers are down,
+     if the person is already on that line. Stand-to-stand legs are not
+     used from the middle of the road; those stay for someone at the stand. */
+  var ROAD_COVER_M = 140;
+
+  function savedRoadCovering(cache, user, next) {
+    if (!located(user) || !located(next) || !cache || !cache.routes) return null;
+    var dest = slugify(next.crawlName || next.name || "");
+    var best = null;
+    var bestOff = ROAD_COVER_M;
+    var keys = Object.keys(cache.routes);
+    var i;
+    for (i = 0; i < keys.length; i++) {
+      var key = keys[i];
+      if (key.indexOf("road-") !== 0) continue;
+      var parts = key.split("|");
+      if (parts[parts.length - 1] !== dest) continue;
+      var hit = cache.routes[key];
+      if (!hit || !hit.coords || hit.coords.length < 8) continue;
+      var off = routeOffset(user, hit.coords);
+      if (!off || off.meters > bestOff || off.remain < 80) continue;
+      bestOff = off.meters;
+      best = {
+        coords: hit.coords,
+        meters: hit.meters,
+        seconds: hit.seconds,
+        steps: hit.steps || [],
+        standName: (next.crawlName || next.name) || "",
+        fallback: false,
+        cached: true
+      };
+    }
+    if (best && isMiniBarnStop(next) && !arrivesByWhirlwind(best)) return null;
+    return best;
   }
 
   /* Live routing is only for a reroute or a leg we did not precompute.
@@ -2085,7 +2154,6 @@
     var steps = route.steps || [];
     var cur = steps[progress.stepIndex] || {};
     var step = upcomingStep(route, progress) || {};
-    var street = roadName(step.name) || "";
     if (step.type === "arrive" || cur.type === "arrive" || progress.distanceToEnd <= NAV_ARRIVE_M) {
       return {
         modifier: "straight",
@@ -2099,12 +2167,13 @@
       };
     }
     /* A few yards of unnamed depart is not a turn. Say the road you
-       are heading onto, and point the arrow along that road. */
-    if (cur.type === "depart" && progress.distanceToManeuver < 80) {
+       are heading onto, and point the arrow along that road. A real
+       turn, including the one off a road we do not name, stays a turn. */
+    var shortShuffle = cur.type === "depart" && progress.distanceToManeuver < 80 &&
+      (Number(cur.distance) || 0) < 80 && !roadName(cur.name);
+    if (shortShuffle) {
       var head = headCue(route);
       var nextName = roadName(step.name);
-      /* The head line names the road you are on. The line under it is
-         the turn you are about to make, when that is a different street. */
       var thenText = (maneuverSpoken(step) && nextName && head.text.indexOf(nextName) === -1)
         ? "Then " + lowerFirst(turnClause(step))
         : thenLine(route, progress, step);
@@ -2119,16 +2188,44 @@
         avoidNote: route.avoidHandlebar ? AVOID_HANDLEBAR_LINE : ""
       };
     }
-    if (!street) street = turnClause(step);
+    var said = instructionFor(cur, step);
     return {
-      modifier: step.modifier || "straight",
-      bearing: null,
-      head: false,
-      street: street,
+      modifier: said.modifier,
+      bearing: said.bearing,
+      head: said.head,
+      street: said.street,
       distance: progress.distanceToManeuver,
       arriving: false,
       thenText: thenLine(route, progress, step),
       avoidNote: route.avoidHandlebar ? AVOID_HANDLEBAR_LINE : ""
+    };
+  }
+
+  /* The words on the turn card. A turn names the maneuver and the road.
+     A nameless driveway snap does not replace the road you are on. */
+  function instructionFor(cur, step) {
+    if (step && maneuverSpoken(step) && roadName(step.name)) {
+      return {
+        modifier: step.modifier || "straight",
+        bearing: null,
+        head: false,
+        street: turnClause(step)
+      };
+    }
+    var riding = roadName(cur && cur.name) || roadName(step && step.name);
+    if (riding) {
+      return {
+        modifier: "straight",
+        bearing: cur && cur.bearing != null && isFinite(cur.bearing) ? cur.bearing : null,
+        head: false,
+        street: "Continue on " + riding
+      };
+    }
+    return {
+      modifier: (step && step.modifier) || "straight",
+      bearing: null,
+      head: false,
+      street: step ? turnClause(step) : "Continue"
     };
   }
 
@@ -2144,7 +2241,7 @@
     if (!start && progress) start = (progress.stepIndex || 0) + 2;
     for (i = start; i < steps.length; i++) {
       if (!steps[i] || steps[i].type === "arrive") return "";
-      if (!maneuverSpoken(steps[i])) continue;
+      if (!maneuverSpoken(steps[i]) || !roadName(steps[i].name)) continue;
       var clause = turnClause(steps[i]);
       if (!clause || clause === "Continue") return "";
       return "Then " + lowerFirst(clause);
@@ -2208,6 +2305,7 @@
     routeCacheKey: routeCacheKey,
     cachedLeg: cachedLeg,
     savedLegFromUser: savedLegFromUser,
+    savedRoadCovering: savedRoadCovering,
     SAVED_LEG_NEAR_M: SAVED_LEG_NEAR_M,
     routeAttemptPlan: routeAttemptPlan,
     displayName: displayName,

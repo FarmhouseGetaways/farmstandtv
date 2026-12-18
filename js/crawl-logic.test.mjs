@@ -609,6 +609,35 @@ test("turn prompts, off-route rerouting, and arrival follow the leg", function (
   assert.equal(L.voiceLineAllowed("Turn left onto Handlebar Road."), false);
   assert.equal(L.voiceLineAllowed("Head to Red Barn Ranch."), false);
   assert.equal(L.avoidHandlebarLine(), "No Handlebar Road. Make sure to turn onto Whirlwind Lane.");
+  var onHandlebar = L.navBanner({
+    stepIndex: 0, distanceToManeuver: 340, distanceToEnd: 1300, offMeters: 0, along: 0, total: 1300
+  }, {
+    avoidHandlebar: true,
+    steps: [
+      { type: "depart", modifier: "", name: "Handlebar Road", distance: 340, startM: 0, endM: 340 },
+      { type: "end of road", modifier: "left", name: "Highland Valley Road", distance: 580, startM: 340, endM: 920 },
+      { type: "turn", modifier: "sharp left", name: "Whirlwind Lane", distance: 380, startM: 920, endM: 1300 },
+      { type: "turn", modifier: "left", name: "", distance: 8, startM: 1300, endM: 1308 },
+      { type: "arrive", name: "", distance: 0, startM: 1308, endM: 1308 }
+    ]
+  });
+  assert.equal(onHandlebar.street, "Turn left onto Highland Valley Road");
+  assert.equal(onHandlebar.thenText, "Then turn sharp left onto Whirlwind Lane");
+  var onWhirlwind = L.navBanner({
+    stepIndex: 2, distanceToManeuver: 320, distanceToEnd: 328, offMeters: 0, along: 980, total: 1308
+  }, onHandlebar && {
+    avoidHandlebar: true,
+    steps: [
+      { type: "depart", modifier: "", name: "Handlebar Road", distance: 340, startM: 0, endM: 340 },
+      { type: "end of road", modifier: "left", name: "Highland Valley Road", distance: 580, startM: 340, endM: 920 },
+      { type: "turn", modifier: "sharp left", name: "Whirlwind Lane", distance: 380, startM: 920, endM: 1300 },
+      { type: "turn", modifier: "left", name: "", distance: 8, startM: 1300, endM: 1308 },
+      { type: "arrive", name: "", distance: 0, startM: 1308, endM: 1308 }
+    ]
+  });
+  assert.equal(onWhirlwind.street, "Continue on Whirlwind Lane");
+  assert.equal(onWhirlwind.thenText, "");
+  assert.equal(/turn left$/i.test(onWhirlwind.street), false);
   assert.equal(/17054|red barn/i.test(L.avoidHandlebarLine()), false);
 
   var spoken = {};
@@ -637,7 +666,7 @@ test("turn prompts, off-route rerouting, and arrival follow the leg", function (
   assert.equal(said.length, 4);
 
   var banner = L.navBanner(L.routeProgress(eastOf(lat, lng, 800), route, null), route);
-  assert.equal(banner.street, "Dye Road");
+  assert.equal(banner.street, "Turn left onto Dye Road");
   assert.equal(banner.modifier, "left");
   assert.equal(banner.arriving, false);
   assert.equal(banner.thenText, "");
@@ -654,7 +683,7 @@ test("turn prompts, off-route rerouting, and arrival follow the leg", function (
     ]
   };
   var earlyBanner = L.navBanner(L.routeProgress(eastOf(lat, lng, 800), twoTurns, null), twoTurns);
-  assert.equal(earlyBanner.street, "Dye Road");
+  assert.equal(earlyBanner.street, "Turn left onto Dye Road");
   assert.equal(earlyBanner.thenText, "Then turn right onto Main Street");
   assert.equal(banner.head, false);
   assert.equal(L.maneuverArrow(banner), -90);
