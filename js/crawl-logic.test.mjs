@@ -597,6 +597,14 @@ test("turn prompts, off-route rerouting, and arrival follow the leg", function (
       { type: "arrive", name: "", distance: 0 }
     ]
   }), false);
+  assert.equal(L.arrivesByWhirlwind({
+    steps: [
+      { type: "depart", name: "Handlebar Road", distance: 340 },
+      { type: "turn", name: "Highland Valley Road", distance: 580 },
+      { type: "turn", name: "Whirlwind Lane", distance: 380 },
+      { type: "arrive", name: "", distance: 0 }
+    ]
+  }), true);
   assert.equal(L.voiceLineAllowed(L.avoidHandlebarLine()), true);
   assert.equal(L.voiceLineAllowed("Turn left onto Handlebar Road."), false);
   assert.equal(L.voiceLineAllowed("Head to Red Barn Ranch."), false);

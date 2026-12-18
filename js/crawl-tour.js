@@ -149,13 +149,6 @@
     return /iPad/.test(ua) || (/Macintosh/.test(ua) && "ontouchend" in document);
   }
 
-  function directionsURL(s) {
-    var q = CrawlLogic.located(s) ? (s.lat + "," + s.lng) : (s.address || s.name || "");
-    return isAppleMobile()
-      ? "https://maps.apple.com/?daddr=" + encodeURIComponent(q) + "&dirflg=d"
-      : "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(q);
-  }
-
   function mapAppLinks(stand) {
     if (!stand || !CrawlLogic.located(stand)) return [];
     var lat = stand.lat;
@@ -1105,15 +1098,6 @@
     banner.hidden = false;
     banner.classList.remove("is-off");
     var holdReroute = state.rerouting || (state.rerouteUntil && Date.now() < state.rerouteUntil);
-    var miss = document.getElementById("nav-miss");
-    var missLink = document.getElementById("nav-miss-link");
-    var upcoming = nextStop();
-    if (missLink && upcoming) missLink.href = directionsURL(upcoming);
-    if (miss) {
-      var showMiss = !!state.navMiss && !holdReroute;
-      miss.hidden = !showMiss;
-      miss.classList.toggle("is-off", !showMiss);
-    }
     var street = document.getElementById("nav-street");
     var dist = document.getElementById("nav-turn-dist");
     var eta = document.getElementById("nav-eta");
@@ -1236,32 +1220,6 @@
     if (prompts.length) speak(prompts[0].text);
   }
 
-  function straightNav(next) {
-    var gate = CrawlLogic.isMiniBarnStop(next) ? CrawlLogic.whirlwindApproach() : null;
-    var coords = gate
-      ? [[state.user.lat, state.user.lng], [gate.lat, gate.lng], [next.lat, next.lng]]
-      : [[state.user.lat, state.user.lng], [next.lat, next.lng]];
-    var meters = 0;
-    var i;
-    for (i = 0; i < coords.length - 1; i++) {
-      meters += CrawlLogic.haversine(
-        { lat: coords[i][0], lng: coords[i][1] },
-        { lat: coords[i + 1][0], lng: coords[i + 1][1] }
-      );
-    }
-    return {
-      fallback: true,
-      coords: coords,
-      meters: meters,
-      seconds: CrawlLogic.estimateSeconds(meters),
-      steps: gate ? [
-        { type: "depart", modifier: "", name: "Whirlwind Lane", distance: meters, startM: 0, endM: meters }
-      ] : [],
-      standName: shown(next),
-      avoidHandlebar: !!gate
-    };
-  }
-
   function approachPoints(next) {
     if (!CrawlLogic.isMiniBarnStop(next)) return [state.user, next];
     var gate = CrawlLogic.whirlwindApproach();
@@ -1343,12 +1301,12 @@
     ensureRouteCache().then(function () {
       if (token !== navToken) return null;
       var cached = reason === "reroute" ? null : CrawlLogic.savedLegFromUser(state.routeCache, state.user, state.stands, next);
-      if (cached && CrawlLogic.isMiniBarnStop(next) && (!CrawlLogic.arrivesByWhirlwind(cached) || CrawlLogic.routeUsesHandlebar(cached))) cached = null;
+      if (cached && CrawlLogic.isMiniBarnStop(next) && !CrawlLogic.arrivesByWhirlwind(cached)) cached = null;
       if (cached) {
         state.navMiss = false;
         state.lastNavFetch = Date.now();
         useLeg(cached, next, true);
-        return null;
+        return { kept: true };
       }
       state.legLoading = true;
       state.lastNavFetch = Date.now();
@@ -1356,43 +1314,47 @@
       if (state.rerouting) state.rerouteUntil = Date.now() + 1200;
       renderNav();
       return fetchLiveRoute([state.user, next]).then(function (direct) {
-        if (!direct || token !== navToken) return null;
+        if (!direct || token !== navToken) return { skip: true };
         var parsed = dropViaArrivals(CrawlLogic.parseOsrmRoute(direct.raw, shown(next)));
         parsed.fallback = false;
         parsed.cached = false;
-        if (!CrawlLogic.isMiniBarnStop(next)) return parsed;
-        if (CrawlLogic.arrivesByWhirlwind(parsed) && !CrawlLogic.routeUsesHandlebar(parsed)) return parsed;
+        /* Handlebar Road may be the road the driver is already on.
+           That is fine when the route then leaves it for Highland
+           Valley and enters the market on Whirlwind Lane. */
+        if (!CrawlLogic.isMiniBarnStop(next) || CrawlLogic.arrivesByWhirlwind(parsed)) return parsed;
         return fetchLiveRoute(approachPoints(next)).then(function (via) {
-          if (!via || token !== navToken) return null;
+          if (!via || token !== navToken) return { skip: true };
           var second = dropViaArrivals(CrawlLogic.parseOsrmRoute(via.raw, shown(next)));
           second.fallback = false;
           second.cached = false;
-          if (CrawlLogic.arrivesByWhirlwind(second) && !CrawlLogic.routeUsesHandlebar(second)) return second;
+          if (CrawlLogic.arrivesByWhirlwind(second)) return second;
           return null;
         });
       });
     }).then(function (parsed) {
-      if (token !== navToken) return;
-      if (!parsed) {
-        useLeg(straightNav(next), next, true);
-        return;
-      }
+      if (token !== navToken || !parsed || parsed.kept || parsed.skip) return;
       state.navMiss = false;
       useLeg(parsed, next, true);
     }).catch(function () {
       if (token !== navToken) return;
       state.legLoading = false;
       state.rerouting = false;
-      state.navMiss = true;
-      if (state.nav && state.nav.coords && state.nav.coords.length > 2 &&
-          !(CrawlLogic.isMiniBarnStop(next) && CrawlLogic.routeUsesHandlebar(state.nav))) {
+      state.navMiss = false;
+      if (state.nav && state.nav.coords && state.nav.coords.length > 8 && !state.nav.fallback) {
         applyNavProgress();
         renderNav();
         return;
       }
-      var cached = CrawlLogic.savedLegFromUser(state.routeCache, state.user, state.stands, next);
-      if (cached && CrawlLogic.isMiniBarnStop(next) && (!CrawlLogic.arrivesByWhirlwind(cached) || CrawlLogic.routeUsesHandlebar(cached))) cached = null;
-      useLeg(cached || straightNav(next), next, !cached);
+      var saved = CrawlLogic.savedLegFromUser(state.routeCache, state.user, state.stands, next);
+      if (saved && CrawlLogic.isMiniBarnStop(next) && !CrawlLogic.arrivesByWhirlwind(saved)) saved = null;
+      if (saved && saved.coords && saved.coords.length > 8) {
+        useLeg(saved, next, true);
+        return;
+      }
+      /* No road route. Do not draw a straight line across open land. */
+      state.nav = null;
+      drawLive(null);
+      renderNav();
     });
   }
 
@@ -1557,9 +1519,16 @@
     node.classList.toggle("is-off", !on);
   }
 
+  function choosingOrder() {
+    return !state.active && !state.ended && !state.welcomed && visitedCount() === 0 && skipCount() === 0;
+  }
+
   function paintPaused(kind) {
     var box = document.getElementById("loc-off");
     if (!box) return;
+    /* Before Start, the screen is only for picking an order. Arrival
+       and the location card wait until the tour is actually running. */
+    if (choosingOrder()) kind = "";
     var text = document.getElementById("loc-paused");
     var actions = box.querySelector(".loc-off-actions");
     if (!kind) {
@@ -3132,37 +3101,67 @@
     drag.row.style.transform = "translateY(" + dy.toFixed(1) + "px) scale(1.03)";
   }
 
+  /* Layout box, ignoring the short slide that plays after a move.
+     The drop uses this so a finger in the middle of the list lands on
+     the row under it, including while the list is scrolled. */
+  function rowLayoutBox(row) {
+    var rect = row.getBoundingClientRect();
+    var ty = 0;
+    var tr = "";
+    try { tr = window.getComputedStyle(row).transform || ""; } catch (e) { tr = ""; }
+    var m = /matrix\(([^)]+)\)/.exec(tr);
+    if (m) {
+      var parts = m[1].split(",");
+      if (parts.length >= 6) ty = parseFloat(parts[5]) || 0;
+    }
+    return { top: rect.top - ty, height: rect.height };
+  }
+
   function placeRow(x, y) {
     if (!drag || !drag.lifted || !el.order) return;
     drag.xNow = x;
     drag.yNow = y;
-    var list = el.order;
-    var listRect = list.getBoundingClientRect();
-    var contentY = (y - listRect.top) + list.scrollTop;
-    if (y < listRect.top + 28) contentY = 0;
-    if (y > listRect.bottom - 8) contentY = list.scrollHeight;
-    var rows = list.children;
-    var spots = [];
+    var rows = el.order.children;
+    var boxes = [];
     var i;
     for (i = 0; i < rows.length; i++) {
       if (rows[i] === drag.row) continue;
       if (rows[i].getAttribute("data-visited") === "1") continue;
-      spots.push({ el: rows[i], mid: rows[i].offsetTop + rows[i].offsetHeight / 2 });
+      var box = rowLayoutBox(rows[i]);
+      boxes.push({ el: rows[i], top: box.top, bottom: box.top + box.height });
     }
-    var target = null;
-    var after = false;
-    for (i = 0; i < spots.length; i++) {
-      if (contentY < spots[i].mid) { target = spots[i].el; break; }
+    if (!boxes.length) { stickRow(); return; }
+    var hit = null;
+    var placeBefore = false;
+    if (y < boxes[0].top) {
+      hit = boxes[0].el;
+      placeBefore = true;
+    } else if (y >= boxes[boxes.length - 1].bottom) {
+      hit = boxes[boxes.length - 1].el;
+      placeBefore = false;
+    } else {
+      for (i = 0; i < boxes.length; i++) {
+        if (y >= boxes[i].top && y < boxes[i].bottom) {
+          hit = boxes[i].el;
+          break;
+        }
+      }
+      if (hit) {
+        /* Take that row's slot. Coming from above, the hole closing
+           would leave the card one row high unless it is inserted
+           after the row under the finger. */
+        var dragIndex = Array.prototype.indexOf.call(rows, drag.row);
+        var hitIndex = Array.prototype.indexOf.call(rows, hit);
+        if (dragIndex < hitIndex) placeBefore = false;
+        else if (dragIndex > hitIndex) placeBefore = true;
+        else hit = null;
+      }
     }
-    if (!target && spots.length) {
-      target = spots[spots.length - 1].el;
-      after = true;
-    }
-    if (target) {
+    if (hit) {
       var parent = drag.row.parentNode;
       var before = orderSig();
       var prev = positions();
-      parent.insertBefore(drag.row, after ? target.nextSibling : target);
+      parent.insertBefore(drag.row, placeBefore ? hit : hit.nextSibling);
       if (orderSig() !== before) {
         renumberRows();
         flipRows(prev);

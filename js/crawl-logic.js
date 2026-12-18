@@ -2102,6 +2102,12 @@
        are heading onto, and point the arrow along that road. */
     if (cur.type === "depart" && progress.distanceToManeuver < 80) {
       var head = headCue(route);
+      var nextName = roadName(step.name);
+      /* The head line names the road you are on. The line under it is
+         the turn you are about to make, when that is a different street. */
+      var thenText = (maneuverSpoken(step) && nextName && head.text.indexOf(nextName) === -1)
+        ? "Then " + lowerFirst(turnClause(step))
+        : thenLine(route, progress, step);
       return {
         modifier: "straight",
         bearing: head.bearing,
@@ -2109,7 +2115,7 @@
         street: head.text,
         distance: progress.distanceToManeuver,
         arriving: false,
-        thenText: thenLine(route, progress, step),
+        thenText: thenText,
         avoidNote: route.avoidHandlebar ? AVOID_HANDLEBAR_LINE : ""
       };
     }
