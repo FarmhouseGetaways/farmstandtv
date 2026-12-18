@@ -133,6 +133,11 @@
   var previewLead = "";
   var mapQuiet = 0;
   var scrollRaf = 0;
+  var followRaf = 0;
+  var followGoal = null;
+  var followZoomGoal = 16;
+  var followStamp = 0;
+  var voiceEl = null;
   var HOLD_MS = 360;
   var suppressClick = false;
   /* A stand opened from the list, before Start. Closing the card keeps
@@ -889,18 +894,60 @@
     return voiceCtx;
   }
 
+  function htmlAudio() {
+    if (voiceEl) return voiceEl;
+    var audio = document.createElement("audio");
+    audio.setAttribute("playsinline", "");
+    audio.setAttribute("webkit-playsinline", "");
+    audio.preload = "auto";
+    voiceEl = audio;
+    return audio;
+  }
+
+  /* A short silent wav. iPhone treats a one-sample Web Audio blip as
+     nothing, and will not play later clips unless a real element has
+     played inside the tap. */
+  function silentWav() {
+    var n = 160;
+    var bytes = 44 + n * 2;
+    var b = new Uint8Array(bytes);
+    function str(o, s) { var i; for (i = 0; i < s.length; i++) b[o + i] = s.charCodeAt(i); }
+    function u32(o, v) { b[o] = v & 255; b[o + 1] = (v >> 8) & 255; b[o + 2] = (v >> 16) & 255; b[o + 3] = (v >> 24) & 255; }
+    function u16(o, v) { b[o] = v & 255; b[o + 1] = (v >> 8) & 255; }
+    str(0, "RIFF"); u32(4, bytes - 8); str(8, "WAVE");
+    str(12, "fmt "); u32(16, 16); u16(20, 1); u16(22, 1);
+    u32(24, 8000); u32(28, 16000); u16(32, 2); u16(34, 16);
+    str(36, "data"); u32(40, n * 2);
+    var bin = "";
+    var i;
+    for (i = 0; i < b.length; i++) bin += String.fromCharCode(b[i]);
+    return "data:audio/wav;base64," + btoa(bin);
+  }
+
   /* iPhone Safari stays silent unless resume() and a real start() run
-     inside the tap. A one-sample buffer does that before any fetch. */
+     inside the tap, before any fetch. A silent element play does that.
+     The spoken clip can then start on the same element. */
   function unlockVoice() {
     var ctx = voiceContext();
-    if (!ctx) return;
-    try { if (ctx.resume) ctx.resume(); } catch (e) {}
+    if (ctx) {
+      try { if (ctx.resume) ctx.resume(); } catch (e) {}
+      try {
+        var rate = ctx.sampleRate || 44100;
+        var buf = ctx.createBuffer(1, Math.floor(rate * 0.2), rate);
+        var src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.connect(ctx.destination);
+        src.start(0);
+      } catch (e) {}
+    }
     try {
-      var buf = ctx.createBuffer(1, 1, ctx.sampleRate || 22050);
-      var src = ctx.createBufferSource();
-      src.buffer = buf;
-      src.connect(ctx.destination);
-      src.start(0);
+      var el = htmlAudio();
+      if (!el.getAttribute("data-primed")) {
+        el.src = silentWav();
+        el.setAttribute("data-primed", "1");
+      }
+      var p = el.play();
+      if (p && p.catch) p.catch(function () {});
     } catch (e) {}
   }
 
@@ -973,7 +1020,50 @@
     pumpVoiceLoads();
   }
 
+  function playClipHtml(text, events) {
+    var el = htmlAudio();
+    el.onended = null;
+    el.onerror = null;
+    if (!el.paused) {
+      try { el.pause(); } catch (e) {}
+    }
+    el.src = clipUrl(text);
+    try { el.load(); } catch (e) {}
+    var acked = false;
+    function alive() { return !(events.alive && !events.alive()); }
+    el.onerror = function () {
+      if (acked || !alive()) return;
+      acked = true;
+      if (events.onError) events.onError();
+    };
+    var p;
+    try { p = el.play(); } catch (e) {
+      if (events.onError) events.onError();
+      return false;
+    }
+    function started() {
+      if (acked || !alive()) return;
+      acked = true;
+      el.onended = function () {
+        if (!alive()) return;
+        if (events.onEnd) events.onEnd();
+      };
+      if (events.onStart) events.onStart();
+    }
+    if (p && p.then) {
+      p.then(started, function () {
+        if (acked || !alive()) return;
+        acked = true;
+        if (events.onBlocked) events.onBlocked();
+      });
+    } else started();
+    return true;
+  }
+
   function playClip(text, events) {
+    /* iPhone plays the mp3 on the element that was unlocked by the tap.
+       Web Audio stays for other phones, where it already speaks. */
+    if (isAppleMobile()) return playClipHtml(text, events);
     var ctx = voiceContext();
     if (!ctx) return false;
     var resumeP = null;
@@ -1051,9 +1141,14 @@
   function stopClip() {
     var src = voiceNode;
     voiceNode = null;
-    if (!src) return;
-    src.onended = null;
-    try { src.stop(0); } catch (e) {}
+    if (src) {
+      src.onended = null;
+      try { src.stop(0); } catch (e) {}
+    }
+    if (voiceEl) {
+      voiceEl.onended = null;
+      try { voiceEl.pause(); } catch (e) {}
+    }
   }
 
   function speaker() {
@@ -1461,6 +1556,7 @@
 
   function noteMapTouch() {
     state.follow = false;
+    stopFollowGlide();
     var btn = document.getElementById("recenter");
     if (btn && state.navOn) {
       btn.hidden = false;
@@ -1477,28 +1573,29 @@
     }, 10000);
   }
 
-  function followDriver() {
-    /* North stays up. The car sits low in the map that is still visible
-       under the turn card, and a little back from the direction of
-       travel so the road ahead is on the screen. */
-    if (!state.follow || !state.map || !state.user || !state.navOn) return;
-    var z = state.map.getZoom();
-    if (!state.navZoomed || z < 15) {
-      z = 16;
-      state.navZoomed = true;
-    }
-    var ll = [state.user.lat, state.user.lng];
-    withQuietMap(function () { state.map.setView(ll, z, { animate: false }); });
-    var size = state.map.getSize();
-    if (!size || !size.y) return;
+  function stopFollowGlide() {
+    if (followRaf) cancelAnimationFrame(followRaf);
+    followRaf = 0;
+    followGoal = null;
+  }
+
+  /* Where the map center has to sit so the car stays low on the screen,
+     a little back from the direction of travel. North stays up. */
+  function followTarget() {
+    var map = state.map;
+    var size = map.getSize();
+    if (!size || !size.y) return null;
+    var zNow = map.getZoom();
+    var zoom = (!state.navZoomed || zNow < 15) ? 16 : zNow;
+    var ll = L.latLng(state.user.lat, state.user.lng);
     var banner = document.getElementById("nav-banner");
-    var mapRect = state.map.getContainer().getBoundingClientRect();
+    var mapRect = map.getContainer().getBoundingClientRect();
     var visibleTop = 8;
     if (banner && !banner.hidden) {
       visibleTop = Math.max(8, banner.getBoundingClientRect().bottom - mapRect.top + 12);
     }
     var visibleH = size.y - visibleTop;
-    if (visibleH < 80) return;
+    if (visibleH < 80) return null;
     var x = size.x / 2;
     var y = visibleTop + visibleH * 0.72;
     if (state.heading != null && isFinite(state.heading)) {
@@ -1506,10 +1603,61 @@
       x -= Math.sin(rad) * 64;
       y += Math.cos(rad) * 64;
     }
-    var pt = state.map.latLngToContainerPoint(ll);
-    var dx = pt.x - x;
-    var dy = pt.y - y;
-    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) withQuietMap(function () { state.map.panBy([dx, dy], { animate: false }); });
+    var userPx = map.project(ll, zoom);
+    var half = size.divideBy(2);
+    var goalPx = userPx.add(L.point(half.x - x, half.y - y));
+    return { ll: map.unproject(goalPx, zoom), zoom: zoom };
+  }
+
+  function glideFollow(now) {
+    followRaf = 0;
+    if (!state.follow || !state.map || !state.navOn || !followGoal) return;
+    var map = state.map;
+    var cur = map.getCenter();
+    var goal = followGoal;
+    var z = map.getZoom();
+    var dz = followZoomGoal - z;
+    var a = map.latLngToContainerPoint(cur);
+    var b = map.latLngToContainerPoint(goal);
+    var dist = Math.hypot(b.x - a.x, b.y - a.y);
+    if (dist < 1 && Math.abs(dz) < 0.02) return;
+    var t = now || (window.performance && performance.now ? performance.now() : Date.now());
+    var dt = followStamp ? Math.min(48, t - followStamp) : 16;
+    followStamp = t;
+    if (dt < 1) dt = 16;
+    var k = 1 - Math.exp(-dt / 280);
+    if (k > 0.4) k = 0.4;
+    withQuietMap(function () {
+      map.setView(
+        [cur.lat + (goal.lat - cur.lat) * k, cur.lng + (goal.lng - cur.lng) * k],
+        z + dz * k,
+        { animate: false }
+      );
+    });
+    followRaf = requestAnimationFrame(glideFollow);
+  }
+
+  function followDriver() {
+    /* A new fix only moves the goal. The map eases toward it, so a
+       once-a-second GPS update does not jump. A finger on the map
+       turns follow off and the glide stops. */
+    if (!state.follow || !state.map || !state.user || !state.navOn) {
+      stopFollowGlide();
+      return;
+    }
+    var target = followTarget();
+    if (!target) return;
+    if (!state.navZoomed || state.map.getZoom() < 15) state.navZoomed = true;
+    followZoomGoal = target.zoom;
+    var here = state.map.latLngToContainerPoint(state.map.getCenter());
+    var there = state.map.latLngToContainerPoint(target.ll);
+    var dist = Math.hypot(there.x - here.x, there.y - here.y);
+    followGoal = target.ll;
+    if (dist < 1 && Math.abs(state.map.getZoom() - target.zoom) < 0.02) return;
+    if (!followRaf) {
+      followStamp = 0;
+      followRaf = requestAnimationFrame(glideFollow);
+    }
   }
 
   /* Compass bearing of the road still ahead, so a "head out" arrow
@@ -2976,7 +3124,10 @@
       if (t.closest("#nav-voice") || t.closest("#voice-tap") || t.closest("#btn-start") || t.closest("#leg-nav")) return;
       replayVoice();
     }, true);
-    if (el.start) el.start.addEventListener("click", beginTour);
+    if (el.start) el.start.addEventListener("click", function () {
+      unlockVoice();
+      beginTour();
+    });
     if (el.nav) el.nav.addEventListener("click", beginTour);
     document.addEventListener("click", function (e) {
       var t = e.target;
