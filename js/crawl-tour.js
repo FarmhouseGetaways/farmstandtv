@@ -130,6 +130,8 @@
   var lastFit = null;
   var tileLayer = null;
   var drag = null;
+  var previewLead = "";
+  var mapQuiet = 0;
   var scrollRaf = 0;
   var HOLD_MS = 360;
   var suppressClick = false;
@@ -355,8 +357,8 @@
       });
     }
     map.on("click", function () { map.scrollWheelZoom.enable(); });
-    map.on("dragstart", function () { noteMapTouch(); });
-    map.on("zoomstart", function () { noteMapTouch(); });
+    map.on("dragstart", function () { if (!mapQuiet) noteMapTouch(); });
+    map.on("zoomstart", function () { if (!mapQuiet) noteMapTouch(); });
     /* The sheet and the map share a flex row on a wide screen, so the
        container's real height often arrives a beat after Leaflet boots.
        Refit whatever we last framed, or the pins sit in a grey box. */
@@ -516,7 +518,16 @@
     requestAnimationFrame(step);
   }
 
+  function withQuietMap(fn) {
+    mapQuiet += 1;
+    try { fn(); } finally { mapQuiet -= 1; }
+  }
+
   function drawUser() {
+    if (!state.active && !state.navOn) {
+      clearYou();
+      return;
+    }
     if (!state.map || !state.user || !CrawlLogic.located(state.user)) {
       clearYou();
       return;
@@ -582,6 +593,11 @@
     group.push(L.polyline(coords, s).addTo(state.map));
   }
 
+  function paintGuide(group, coords) {
+    paintLine(group, coords, { color: "#5E1622", weight: 14, opacity: 0.45, lineCap: "round", lineJoin: "round" });
+    paintLine(group, coords, { color: "#E4C56A", weight: 8, opacity: 1, lineCap: "round", lineJoin: "round" });
+  }
+
   function paintDone(group, coords) {
     paintLine(group, coords, { color: "#8A6420", weight: 11, opacity: 0.4, lineCap: "round", lineJoin: "round" });
     paintLine(group, coords, { color: "#F6E2A4", weight: 5, opacity: 1, lineCap: "round", lineJoin: "round" });
@@ -632,7 +648,31 @@
 
   function drawLive(coords) {
     dropGroup(liveLayers);
-    if (coords) paintDone(liveLayers, coords);
+    if (coords) paintGuide(liveLayers, coords);
+  }
+
+  /* The line the driver still has left, starting at the car. */
+  function coordsAhead(coords) {
+    if (!coords || coords.length < 2 || !state.user) return coords;
+    var along = state.navProgress && isFinite(state.navProgress.along) ? state.navProgress.along : 0;
+    if (along < 20) return lineFromUser(coords);
+    var traveled = 0;
+    var i;
+    for (i = 0; i < coords.length - 1; i++) {
+      var a = { lat: coords[i][0], lng: coords[i][1] };
+      var b = { lat: coords[i + 1][0], lng: coords[i + 1][1] };
+      var seg = CrawlLogic.haversine(a, b);
+      if (traveled + seg >= along) {
+        var t = seg ? (along - traveled) / seg : 0;
+        if (t < 0) t = 0;
+        if (t > 1) t = 1;
+        var rest = [[a.lat + (b.lat - a.lat) * t, a.lng + (b.lng - a.lng) * t]].concat(coords.slice(i + 1));
+        rest[0] = [state.user.lat, state.user.lng];
+        return rest;
+      }
+      traveled += seg;
+    }
+    return [[state.user.lat, state.user.lng], coords[coords.length - 1]];
   }
 
   /* Before Start, the map stays on stop 1. A GPS fix must not pan it away. */
@@ -646,8 +686,22 @@
     fittedKey = key;
     lastFit = [[next.lat, next.lng]];
     state.map.invalidateSize();
-    state.map.setView([next.lat, next.lng], 14, { animate: false });
-    shiftForCover();
+    withQuietMap(function () {
+      state.map.setView([next.lat, next.lng], 14, { animate: false });
+      shiftForCover();
+    });
+    if (!state.active) revealMap();
+  }
+
+  /* On a phone the order list sits under the map. After a new stop 1,
+     bring that pin back into view if the map has scrolled away. */
+  function revealMap() {
+    if (!state.map || window.innerWidth >= 740) return;
+    var box = state.map.getContainer();
+    if (!box) return;
+    var rect = box.getBoundingClientRect();
+    if (rect.bottom > 72 && rect.top < window.innerHeight * 0.4) return;
+    try { box.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" }); } catch (e) {}
   }
 
   function shiftForCover() {
@@ -1065,6 +1119,8 @@
       banner.classList.add("is-rerouting");
       if (street) street.textContent = "Rerouting";
       if (dist) dist.textContent = "Finding a new way.";
+      var holdThen = document.getElementById("nav-then");
+      if (holdThen) { holdThen.textContent = ""; holdThen.hidden = true; }
       if (arrow) arrow.style.transform = "";
       if (eta) eta.textContent = "";
       if (time) time.textContent = "";
@@ -1075,6 +1131,8 @@
     if (!card) {
       if (street) street.textContent = "Finding the way";
       if (dist) dist.textContent = "";
+      var emptyThen = document.getElementById("nav-then");
+      if (emptyThen) { emptyThen.textContent = ""; emptyThen.hidden = true; }
       if (eta) eta.textContent = "";
       if (time) time.textContent = "";
       return;
@@ -1082,22 +1140,30 @@
     if (arrow) {
       var svg = arrow.querySelector("svg");
       var deg = CrawlLogic.maneuverArrow ? CrawlLogic.maneuverArrow(card) : arrowAngle(card.modifier);
+      if (card.head) {
+        var ahead = bearingAhead();
+        if (ahead != null) deg = ahead;
+      }
       if (svg) svg.style.transform = "rotate(" + deg + "deg)";
     }
     var miles = CrawlLogic.formatMiles(card.distance);
-    if (street) street.textContent = card.arriving ? "Arriving" : card.street;
-    if (dist) {
-      dist.textContent = card.arriving
-        ? (state.nav && state.nav.standName ? state.nav.standName : "")
-        : (card.distance >= 40 ? miles : "");
+    var leftNow = state.nav ? (state.navProgress ? state.navProgress.distanceToEnd : state.nav.meters) : null;
+    if (!miles && leftNow != null) miles = CrawlLogic.formatMiles(leftNow);
+    if (street) street.textContent = card.arriving ? "Arriving" : (card.street || "Continue");
+    if (dist) dist.textContent = card.arriving ? "" : (miles || "Now");
+    var thenLine = document.getElementById("nav-then");
+    if (thenLine) {
+      thenLine.textContent = !card.arriving && card.thenText ? card.thenText : "";
+      thenLine.hidden = !thenLine.textContent;
     }
     if (state.nav) {
       var left = state.navProgress ? state.navProgress.distanceToEnd : state.nav.meters;
       var ratio = state.nav.meters > 1 ? left / state.nav.meters : 1;
       var seconds = state.nav.seconds * ratio;
       var stand = state.nav.standName || "the stop";
-      if (eta) eta.textContent = "to " + stand;
-      if (time) time.textContent = CrawlLogic.formatEta(seconds);
+      var remain = [CrawlLogic.formatMiles(left), CrawlLogic.formatEta(seconds)].filter(Boolean).join(" · ");
+      if (eta) eta.textContent = remain;
+      if (time) time.textContent = "to " + stand;
     } else {
       if (eta) eta.textContent = "";
       if (time) time.textContent = "";
@@ -1203,7 +1269,7 @@
     }
     applyNavProgress();
     updateLegReadout();
-    drawLive(state.nav.coords);
+    drawLive(coordsAhead(state.nav.coords));
     if (speakDepart && state.skipDepart) {
       state.skipDepart = false;
       state.navSpoken.depart = 1;
@@ -1221,7 +1287,7 @@
     if (!state.navOn || !state.active || !state.user || !next || !CrawlLogic.located(next)) return;
     var key = keyOf(next);
     if (reason !== "reroute" && state.nav && state.routedKey === key && !state.navMiss) return;
-    if (reason === "reroute" && Date.now() - (state.lastNavFetch || 0) < 20000) return;
+    if (reason === "reroute" && Date.now() - (state.lastNavFetch || 0) < 8000) return;
     if (state.legLoading && state.routedKey === key && reason !== "reroute") return;
     var token = ++navToken;
     state.routedKey = key;
@@ -1293,25 +1359,68 @@
   }
 
   function followDriver() {
-    /* The map stays north-up. Only the sleigh turns to the heading.
-       The turn card covers the top of the map, so the car sits in
-       the map that is still visible under that card. */
+    /* North stays up. The car sits low in the map that is still visible
+       under the turn card, and a little back from the direction of
+       travel so the road ahead is on the screen. */
     if (!state.follow || !state.map || !state.user || !state.navOn) return;
     var z = state.map.getZoom();
     if (!state.navZoomed || z < 15) {
       z = 16;
       state.navZoomed = true;
     }
-    state.map.setView([state.user.lat, state.user.lng], z, { animate: false });
+    var ll = [state.user.lat, state.user.lng];
+    withQuietMap(function () { state.map.setView(ll, z, { animate: false }); });
+    var size = state.map.getSize();
+    if (!size || !size.y) return;
     var banner = document.getElementById("nav-banner");
-    if (!banner || banner.hidden) return;
     var mapRect = state.map.getContainer().getBoundingClientRect();
-    var visibleTop = Math.max(mapRect.top, banner.getBoundingClientRect().bottom);
-    if (visibleTop >= mapRect.bottom - 40) return;
-    var visibleMid = (visibleTop + mapRect.bottom) / 2;
-    var mapMid = (mapRect.top + mapRect.bottom) / 2;
-    var shift = Math.round(mapMid - visibleMid);
-    if (shift) state.map.panBy([0, shift], { animate: false });
+    var visibleTop = 8;
+    if (banner && !banner.hidden) {
+      visibleTop = Math.max(8, banner.getBoundingClientRect().bottom - mapRect.top + 12);
+    }
+    var visibleH = size.y - visibleTop;
+    if (visibleH < 80) return;
+    var x = size.x / 2;
+    var y = visibleTop + visibleH * 0.72;
+    if (state.heading != null && isFinite(state.heading)) {
+      var rad = state.heading * Math.PI / 180;
+      x -= Math.sin(rad) * 64;
+      y += Math.cos(rad) * 64;
+    }
+    var pt = state.map.latLngToContainerPoint(ll);
+    var dx = pt.x - x;
+    var dy = pt.y - y;
+    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) withQuietMap(function () { state.map.panBy([dx, dy], { animate: false }); });
+  }
+
+  /* Compass bearing of the road still ahead, so a "head out" arrow
+     matches the line on the map. Up on the arrow is north. */
+  function bearingAhead() {
+    var coords = state.nav && state.nav.coords;
+    if (!state.user || !coords || coords.length < 2) return null;
+    var traveled = 0;
+    var start = 0;
+    var along = state.navProgress && isFinite(state.navProgress.along) ? state.navProgress.along : 0;
+    var i;
+    for (i = 0; i < coords.length - 1; i++) {
+      var seg = CrawlLogic.haversine(
+        { lat: coords[i][0], lng: coords[i][1] },
+        { lat: coords[i + 1][0], lng: coords[i + 1][1] }
+      );
+      if (traveled + seg >= along) { start = i; break; }
+      traveled += seg;
+    }
+    var from = { lat: coords[start][0], lng: coords[start][1] };
+    var goal = null;
+    var hop = 0;
+    for (i = start; i < coords.length - 1; i++) {
+      var b = { lat: coords[i + 1][0], lng: coords[i + 1][1] };
+      hop += CrawlLogic.haversine(i === start ? from : { lat: coords[i][0], lng: coords[i][1] }, b);
+      goal = b;
+      if (hop >= 70) break;
+    }
+    if (!goal) return null;
+    return CrawlLogic.bearing(state.user, goal);
   }
 
   function followEdge() {
@@ -1364,6 +1473,7 @@
     updateLegReadout();
     if (state.navOn) {
       maybeReroute();
+      if (state.nav && state.nav.coords && !state.rerouting) drawLive(coordsAhead(state.nav.coords));
       if (!state.rerouting) speakDue(false);
       renderNav();
       followDriver();
@@ -1812,11 +1922,23 @@
     var j = i + dir;
     if (j < 0 || j >= state.stands.length) return;
     if (isDone(state.stands[j])) return;
+    var beforeLead = nextStop();
     var tmp = state.stands[i];
     state.stands[i] = state.stands[j];
     state.stands[j] = tmp;
     state.custom = true;
     normalize();
+    var lead = nextStop();
+    if (!beforeLead || !lead || keyOf(beforeLead) !== keyOf(lead)) {
+      fittedKey = "";
+      previewLead = "";
+      if (state.navOn) {
+        state.nav = null;
+        state.navProgress = null;
+        state.routedKey = "";
+        state.navMiss = false;
+      }
+    }
     save();
     render();
     refreshRoute();
@@ -2122,12 +2244,57 @@
     state.stands.forEach(function (s) {
       if (next.indexOf(s) < 0) next.push(s);
     });
+    var previous = nextStop();
     state.stands = next;
     state.custom = true;
     normalize();
+    var lead = nextStop();
+    if (!previous || !lead || keyOf(previous) !== keyOf(lead)) {
+      fittedKey = "";
+      if (state.navOn) {
+        state.nav = null;
+        state.navProgress = null;
+        state.routedKey = "";
+        state.navMiss = false;
+      }
+    }
     save();
     render();
     refreshRoute();
+    if (state.active && state.navOn && lead && (!previous || keyOf(previous) !== keyOf(lead))) {
+      speak(CrawlLogic.headingLine(shown(lead), roadSeconds()), { force: true, gesture: true });
+    }
+  }
+
+  /* While a finger is still down, move the highlighted stop 1 pin.
+     The list itself is not rebuilt until the finger lifts. */
+  function previewLeadPin() {
+    if (!state.map || !state.markers || !el.order || state.active) return;
+    var rows = el.order.children;
+    var key = "";
+    var i;
+    for (i = 0; i < rows.length; i++) {
+      if (rows[i].getAttribute("data-visited") === "1") continue;
+      key = rows[i].getAttribute("data-key") || "";
+      break;
+    }
+    if (!key || key === previewLead) return;
+    var stand = null;
+    for (i = 0; i < state.stands.length; i++) if (keyOf(state.stands[i]) === key) stand = state.stands[i];
+    if (!stand || !CrawlLogic.located(stand)) return;
+    previewLead = key;
+    fittedKey = "";
+    state.markers.clearLayers();
+    L.marker([stand.lat, stand.lng], {
+      icon: pinIcon(1, "next", true),
+      title: shown(stand),
+      zIndexOffset: 400
+    }).addTo(state.markers);
+    state.map.invalidateSize();
+    withQuietMap(function () {
+      state.map.setView([stand.lat, stand.lng], 14, { animate: false });
+      shiftForCover();
+    });
   }
 
   function focusStand(key) {
@@ -2516,6 +2683,7 @@
   function beginTour() {
     var firstWords = !state.welcomed && visitedCount() === 0 && skipCount() === 0;
     state.navOn = true;
+    drawUser();
     state.nav = null;
     state.navProgress = null;
     state.routedKey = "";
@@ -2539,6 +2707,13 @@
     speak(line, { force: true, gesture: true });
     closeMore();
     startWatch();
+    if (state.map) {
+      setTimeout(function () {
+        if (!state.map) return;
+        state.map.invalidateSize();
+        followDriver();
+      }, 80);
+    }
   }
 
   function replayVoice() {
@@ -2826,7 +3001,10 @@
     drag.lifted = true;
     drag.row.classList.add("is-lifted");
     document.documentElement.classList.add("is-reordering");
-    try { drag.row.setPointerCapture(drag.pointer); } catch (err) {}
+    previewLead = "";
+    try {
+      if (el.order && el.order.setPointerCapture) el.order.setPointerCapture(drag.pointer);
+    } catch (err) {}
     try { if (navigator.vibrate) navigator.vibrate(12); } catch (err2) {}
     stickRow();
     autoScrollStart();
@@ -2917,6 +3095,7 @@
         renumberRows();
         flipRows(prev);
         drag.moved = true;
+        previewLeadPin();
       }
     }
     stickRow();
@@ -2984,14 +3163,10 @@
     var row = info.row;
     if (!info.lifted) return;
     suppressClick = true;
-    row.style.transition = "transform .22s ease, box-shadow .22s ease";
-    row.style.transform = "";
     row.classList.remove("is-lifted");
-    setTimeout(function () {
-      if (row && row.style) row.style.transition = "";
-      if (info.moved) commitDomOrder();
-      suppressClick = false;
-    }, info.moved ? 230 : 0);
+    row.style.transform = "";
+    if (info.moved) commitDomOrder();
+    setTimeout(function () { suppressClick = false; }, 280);
   }
 
   function onOrderPointerUp(e) {

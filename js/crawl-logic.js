@@ -1270,7 +1270,7 @@
   }
 
   function shouldReroute(streak, sinceMs) {
-    return streak >= 3 && sinceMs >= 20000;
+    return streak >= 2 && sinceMs >= 8000;
   }
 
   function routeCacheKey(fromStand, toStand) {
@@ -2043,7 +2043,8 @@
         head: false,
         street: "Arriving",
         distance: progress.distanceToEnd,
-        arriving: true
+        arriving: true,
+        thenText: ""
       };
     }
     /* A few yards of unnamed depart is not a turn. Say the road you
@@ -2056,7 +2057,8 @@
         head: head.bearing != null,
         street: head.text,
         distance: progress.distanceToManeuver,
-        arriving: false
+        arriving: false,
+        thenText: thenLine(route, progress, step)
       };
     }
     if (!street) street = turnClause(step);
@@ -2066,8 +2068,29 @@
       head: false,
       street: street,
       distance: progress.distanceToManeuver,
-      arriving: false
+      arriving: false,
+      thenText: thenLine(route, progress, step)
     };
+  }
+
+  /* The maneuver after the one on the banner, in the same words the
+     voice uses. Empty when the next thing is the stand itself. */
+  function thenLine(route, progress, upcoming) {
+    var steps = (route && route.steps) || [];
+    var start = 0;
+    var i;
+    for (i = 0; i < steps.length; i++) {
+      if (steps[i] === upcoming) { start = i + 1; break; }
+    }
+    if (!start && progress) start = (progress.stepIndex || 0) + 2;
+    for (i = start; i < steps.length; i++) {
+      if (!steps[i] || steps[i].type === "arrive") return "";
+      if (!maneuverSpoken(steps[i])) continue;
+      var clause = turnClause(steps[i]);
+      if (!clause || clause === "Continue") return "";
+      return "Then " + lowerFirst(clause);
+    }
+    return "";
   }
 
   function navPrefs(saved) {

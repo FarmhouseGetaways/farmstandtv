@@ -610,6 +610,22 @@ test("turn prompts, off-route rerouting, and arrival follow the leg", function (
   assert.equal(banner.street, "Dye Road");
   assert.equal(banner.modifier, "left");
   assert.equal(banner.arriving, false);
+  assert.equal(banner.thenText, "");
+  var twoTurns = {
+    coords: route.coords,
+    meters: route.meters,
+    seconds: route.seconds,
+    standName: route.standName,
+    steps: [
+      route.steps[0],
+      { type: "turn", modifier: "left", name: "Dye Road", distance: 200, startM: 1600, endM: 1800 },
+      { type: "turn", modifier: "right", name: "Main Street", distance: 200, startM: 1800, endM: 2000 },
+      route.steps[2]
+    ]
+  };
+  var earlyBanner = L.navBanner(L.routeProgress(eastOf(lat, lng, 800), twoTurns, null), twoTurns);
+  assert.equal(earlyBanner.street, "Dye Road");
+  assert.equal(earlyBanner.thenText, "Then turn right onto Main Street");
   assert.equal(banner.head, false);
   assert.equal(L.maneuverArrow(banner), -90);
 
@@ -652,8 +668,9 @@ test("turn prompts, off-route rerouting, and arrival follow the leg", function (
   assert.equal(streak, 1);
   streak = L.offRouteStreak(streak, mid.offMeters, 12);
   streak = L.offRouteStreak(streak, mid.offMeters, 12);
-  assert.equal(L.shouldReroute(streak, 15000), false);
-  assert.equal(L.shouldReroute(streak, 20000), true);
+  assert.equal(L.shouldReroute(1, 8000), false);
+  assert.equal(L.shouldReroute(streak, 7000), false);
+  assert.equal(L.shouldReroute(streak, 8000), true);
   assert.equal(L.offRouteStreak(streak, 10, 10), 0);
 
   var parsed = L.parseOsrmRoute({
