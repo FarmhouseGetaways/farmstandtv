@@ -2001,11 +2001,71 @@
     return CrawlLogic.crawlRecap(facts);
   }
 
+  var RECAP_EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]{2,}$/;
+
   function emailRecap() {
-    var body = recapText();
-    var href = "mailto:?subject=" + encodeURIComponent("My Ramona Farm Stand Christmas Crawl recap") +
-      "&body=" + encodeURIComponent(body);
-    window.location.href = href;
+    var form = document.getElementById("recap-mail");
+    if (!form) return;
+    form.hidden = false;
+    var input = document.getElementById("recap-email");
+    if (input) input.focus();
+  }
+
+  function recapPayload(email) {
+    var facts = summaryFacts();
+    var open = (CrawlLogic.previewBase && CrawlLogic.previewBase()) ||
+      CrawlLogic.standsRevealed({ showStands: state.showStands, revealAt: state.revealAt });
+    return {
+      email: email,
+      names: facts.names,
+      ms: facts.ms,
+      meters: facts.meters,
+      side: facts.side,
+      first: facts.first || "",
+      last: facts.last || "",
+      finishedAll: !!facts.finishedAll,
+      promo: open ? String(state.recapPromo || "") : "",
+      preview: (CrawlLogic.previewToken && CrawlLogic.previewToken()) || ""
+    };
+  }
+
+  function sendRecap(ev) {
+    if (ev) ev.preventDefault();
+    var input = document.getElementById("recap-email");
+    var msg = document.getElementById("recap-mail-msg");
+    var btn = document.getElementById("recap-send");
+    var email = input ? input.value.trim() : "";
+    function say(text) { if (msg) msg.textContent = text; }
+    if (!RECAP_EMAIL.test(email)) {
+      say("That isn’t an email address.");
+      return;
+    }
+    if (btn) btn.disabled = true;
+    say("Sending…");
+    fetch("/api/send-recap", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(recapPayload(email))
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        return { ok: r.ok, status: r.status, j: j };
+      });
+    }).then(function (x) {
+      if (btn) btn.disabled = false;
+      if (x.ok && x.j && x.j.sent === true) {
+        say("Sent! Check your inbox.");
+        return;
+      }
+      if (x.status === 429) {
+        say("Too many sends at once. Wait a minute and try again.");
+        return;
+      }
+      say((x.j && x.j.error) || "The recap didn’t send. Try again.");
+    }).catch(function () {
+      if (btn) btn.disabled = false;
+      say("The recap didn’t send. Try again.");
+    });
   }
 
   function copyRecap() {
@@ -2250,13 +2310,9 @@
     if (lodge) {
       var open = (CrawlLogic.previewBase && CrawlLogic.previewBase()) ||
         CrawlLogic.standsRevealed({ showStands: state.showStands, revealAt: state.revealAt });
-      var pop = null;
-      (state.lineup || []).forEach(function (p) {
-        if (pop || !p || !p.hold) return;
-        if (/pop-up stand/i.test(p.sells || "")) pop = p;
-      });
-      lodge.hidden = !(open && pop && pop.name);
-      lodge.textContent = open && pop && pop.name ? pop.name + " · Mountain retreat pop-up" : "";
+      var promo = open ? String(state.recapPromo || "") : "";
+      lodge.hidden = !promo;
+      lodge.textContent = promo ? promo + " · Mountain retreat pop-up" : "";
     }
   }
 
@@ -2642,6 +2698,8 @@
     if (endTourBtn) endTourBtn.addEventListener("click", askEndTour);
     var emailBtn = document.getElementById("btn-email");
     if (emailBtn) emailBtn.addEventListener("click", emailRecap);
+    var recapMail = document.getElementById("recap-mail");
+    if (recapMail) recapMail.addEventListener("submit", sendRecap);
     var copyBtn = document.getElementById("btn-copy");
     if (copyBtn) copyBtn.addEventListener("click", copyRecap);
     var fresh = document.getElementById("btn-fresh");
@@ -2978,6 +3036,7 @@
     state.revealAt = pack.revealAt || "";
     state.showStands = pack.showStands === true;
     state.lineup = pack.lineup || [];
+    state.recapPromo = pack.recapPromo || "";
     state.active = !!(tourAllowed && resumed.started && !complete() && !state.ended);
     if (!state.placeholder) {
       Array.prototype.forEach.call(document.querySelectorAll("[data-ph]"), function (node) {

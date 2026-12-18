@@ -438,6 +438,7 @@
       parts.push(p);
     });
     copy.participants = parts;
+    delete copy.recapPromo;
     if (src.routes && typeof src.routes === "object") {
       var routes = {};
       var side;

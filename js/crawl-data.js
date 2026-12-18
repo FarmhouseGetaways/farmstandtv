@@ -71,6 +71,7 @@
         revealAt: config.revealAt || "",
         tourOpensAt: config.tourOpensAt || "",
         lineup: config.participants || [],
+        recapPromo: config.recapPromo || "",
         participantCount: (config.participants || []).length,
         source: feed.source,
         orders: { west: west, east: east },

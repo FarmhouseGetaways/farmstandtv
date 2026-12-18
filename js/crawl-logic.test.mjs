@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const require = createRequire(import.meta.url);
 const L = require("./crawl-logic.js");
@@ -408,6 +408,22 @@ test("sitting still does not expire the tour, and the status leaves the start li
   assert.equal(L.finishLine(3, 2), "Merry Christmas! You collected 3 stamps.");
   assert.equal(L.finishLine(1, 1), "Merry Christmas! You collected 1 stamp.");
   assert.equal(L.finishLine(0, 14), "Merry Christmas! Thanks for crawling with us.");
+});
+
+test("the recap promo uses the stand name and stays off the public lineup", async function () {
+  var config = JSON.parse(readFileSync(join(root, "data/crawl2026.json"), "utf8"));
+  var gate = await import(pathToFileURL(join(root, "netlify/edge-functions/crawl-lineup-gate.js")).href);
+  assert.equal(gate.recapPromoName(config), "The Lodge");
+  var renamed = JSON.parse(JSON.stringify(config));
+  renamed.participants.forEach(function (p) {
+    if (p && p.name === "The Lodge") p.sells = "Farm stand";
+  });
+  assert.equal(gate.recapPromoName(renamed), "The Lodge");
+  var pub = L.publicLineup(Object.assign({}, config, { recapPromo: "The Lodge" }));
+  assert.equal(pub.recapPromo, undefined);
+  assert.equal(JSON.stringify(pub).indexOf("The Lodge"), -1);
+  assert.equal(readFileSync(join(root, "js/crawl-tour.js"), "utf8").indexOf("The Lodge"), -1);
+  assert.equal(readFileSync(join(root, "crawl2026/map.html"), "utf8").indexOf("The Lodge"), -1);
   assert.equal(L.summaryHeadline(0, false), "Merry Christmas! Thanks for crawling with us.");
   assert.equal(L.summaryHeadline(2, false), "Merry Christmas! You collected 2 stamps.");
   assert.equal(L.formatCrawlDuration(12 * 60000), "12 min");
