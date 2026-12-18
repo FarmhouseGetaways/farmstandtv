@@ -19,6 +19,14 @@ function openFor(url, data) {
   return revealed(data);
 }
 
+/* The retreat line on the recap is chosen by the stand's name.
+   The description can change without dropping the line. The name is
+   added to the response only when the lineup is open. */
+export function recapPromoName(data) {
+  const found = (data && data.participants || []).find((p) => p && p.name === "The Lodge");
+  return found ? found.name : "";
+}
+
 function publicLineup(data) {
   const held = {};
   const participants = [];
@@ -30,6 +38,7 @@ function publicLineup(data) {
     participants.push(p);
   });
   const copy = Object.assign({}, data, { participants });
+  delete copy.recapPromo;
   if (data.routes && typeof data.routes === "object") {
     const routes = {};
     Object.keys(data.routes).forEach((side) => {
@@ -107,6 +116,12 @@ export default async (req, context) => {
     if (routesFile) {
       const full = Object.assign({}, data);
       delete full.held;
+      return json(full);
+    }
+    if (!standsFile) {
+      const full = Object.assign({}, data);
+      const promo = recapPromoName(data);
+      if (promo) full.recapPromo = promo;
       return json(full);
     }
     return json(data);

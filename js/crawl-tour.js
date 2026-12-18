@@ -2250,13 +2250,9 @@
     if (lodge) {
       var open = (CrawlLogic.previewBase && CrawlLogic.previewBase()) ||
         CrawlLogic.standsRevealed({ showStands: state.showStands, revealAt: state.revealAt });
-      var pop = null;
-      (state.lineup || []).forEach(function (p) {
-        if (pop || !p || !p.hold) return;
-        if (/pop-up stand/i.test(p.sells || "")) pop = p;
-      });
-      lodge.hidden = !(open && pop && pop.name);
-      lodge.textContent = open && pop && pop.name ? pop.name + " · Mountain retreat pop-up" : "";
+      var promo = open ? String(state.recapPromo || "") : "";
+      lodge.hidden = !promo;
+      lodge.textContent = promo ? promo + " · Mountain retreat pop-up" : "";
     }
   }
 
@@ -2978,6 +2974,7 @@
     state.revealAt = pack.revealAt || "";
     state.showStands = pack.showStands === true;
     state.lineup = pack.lineup || [];
+    state.recapPromo = pack.recapPromo || "";
     state.active = !!(tourAllowed && resumed.started && !complete() && !state.ended);
     if (!state.placeholder) {
       Array.prototype.forEach.call(document.querySelectorAll("[data-ph]"), function (node) {
