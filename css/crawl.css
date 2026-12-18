@@ -2779,7 +2779,22 @@ body:has(#pin-card:not([hidden])) .tour-styles { visibility: hidden; }
   font-weight: 700;
   cursor: pointer;
 }
-#btn-email { background: #7E1E2E; color: #F6E2A4; }
+#btn-email, #recap-send { background: #7E1E2E; color: #F6E2A4; }
+.recap-mail { display: grid; gap: .4rem; margin: 0; text-align: left; }
+.recap-mail[hidden] { display: none !important; }
+.recap-mail label { font-size: .85rem; font-weight: 700; }
+.recap-mail input {
+  width: 100%;
+  min-height: 46px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  border: 2px solid #7E1E2E;
+  padding: .55rem .75rem;
+  font: inherit;
+  background: #fff;
+  color: #1A1408;
+}
+.recap-mail-msg { margin: 0; min-height: 1.2em; font-size: .95rem; font-weight: 700; text-align: center; }
 .sum-promo {
   margin-top: 1rem;
   padding: .85rem .8rem .95rem;
