@@ -2807,6 +2807,7 @@ body.crawl-tour.tour-done .stamp-card,
 body.crawl-tour.tour-done .tour-secondary,
 body.crawl-tour.tour-done #btn-end-tour { display: none !important; }
 body.crawl-tour.tour-done #crawl-summary { display: block; order: 2; }
+body.crawl-tour.tour-done .tour-status:empty { display: none; }
 body.crawl-tour.tour-done .tour-status {
   margin: .2rem 0 .8rem;
   font-family: var(--display, Georgia, serif);
