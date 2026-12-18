@@ -109,7 +109,7 @@
     return norm(s.name) === want || slugify(s.name) === wantSlug;
   }
 
-  /* A pop-up that is not in the directory can carry its own pin.
+  /* A stand that is not in the directory can carry its own pin.
      Coordinates on the entry are used only when the feed has no stand
      by that name. A shared Instagram handle is not a match in that case,
      so the pin cannot land on a different stand. */
