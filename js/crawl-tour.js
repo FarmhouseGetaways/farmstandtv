@@ -130,6 +130,8 @@
   var lastFit = null;
   var tileLayer = null;
   var drag = null;
+  var previewLead = "";
+  var mapQuiet = 0;
   var scrollRaf = 0;
   var HOLD_MS = 360;
   var suppressClick = false;
@@ -145,13 +147,6 @@
     var ua = navigator.userAgent || "";
     if (/iPhone|iPod/.test(ua)) return true;
     return /iPad/.test(ua) || (/Macintosh/.test(ua) && "ontouchend" in document);
-  }
-
-  function directionsURL(s) {
-    var q = CrawlLogic.located(s) ? (s.lat + "," + s.lng) : (s.address || s.name || "");
-    return isAppleMobile()
-      ? "https://maps.apple.com/?daddr=" + encodeURIComponent(q) + "&dirflg=d"
-      : "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(q);
   }
 
   function mapAppLinks(stand) {
@@ -355,8 +350,8 @@
       });
     }
     map.on("click", function () { map.scrollWheelZoom.enable(); });
-    map.on("dragstart", function () { noteMapTouch(); });
-    map.on("zoomstart", function () { noteMapTouch(); });
+    map.on("dragstart", function () { if (!mapQuiet) noteMapTouch(); });
+    map.on("zoomstart", function () { if (!mapQuiet) noteMapTouch(); });
     /* The sheet and the map share a flex row on a wide screen, so the
        container's real height often arrives a beat after Leaflet boots.
        Refit whatever we last framed, or the pins sit in a grey box. */
@@ -516,7 +511,16 @@
     requestAnimationFrame(step);
   }
 
+  function withQuietMap(fn) {
+    mapQuiet += 1;
+    try { fn(); } finally { mapQuiet -= 1; }
+  }
+
   function drawUser() {
+    if (!state.active && !state.navOn) {
+      clearYou();
+      return;
+    }
     if (!state.map || !state.user || !CrawlLogic.located(state.user)) {
       clearYou();
       return;
@@ -558,6 +562,11 @@
     if (!state.user || !coords || !coords.length) return coords || [];
     var start = { lat: coords[0][0], lng: coords[0][1] };
     if (CrawlLogic.haversine(state.user, start) < 25) return coords;
+    /* The visitor may already be farther along a saved road. Joining
+       them to its first point would draw a line back the way they came. */
+    var off = CrawlLogic.routeOffset(state.user, coords);
+    if (off && off.along > 25) return coords;
+    if (off && off.meters > 40) return coords;
     return [[state.user.lat, state.user.lng]].concat(coords);
   }
 
@@ -580,6 +589,11 @@
     var k;
     for (k in style) if (Object.prototype.hasOwnProperty.call(style, k)) s[k] = style[k];
     group.push(L.polyline(coords, s).addTo(state.map));
+  }
+
+  function paintGuide(group, coords) {
+    paintLine(group, coords, { color: "#5E1622", weight: 14, opacity: 0.45, lineCap: "round", lineJoin: "round" });
+    paintLine(group, coords, { color: "#E4C56A", weight: 8, opacity: 1, lineCap: "round", lineJoin: "round" });
   }
 
   function paintDone(group, coords) {
@@ -632,7 +646,31 @@
 
   function drawLive(coords) {
     dropGroup(liveLayers);
-    if (coords) paintDone(liveLayers, coords);
+    if (coords) paintGuide(liveLayers, coords);
+  }
+
+  /* The line the driver still has left, starting at the car. */
+  function coordsAhead(coords) {
+    if (!coords || coords.length < 2 || !state.user) return coords;
+    var along = state.navProgress && isFinite(state.navProgress.along) ? state.navProgress.along : 0;
+    if (along < 20) return lineFromUser(coords);
+    var traveled = 0;
+    var i;
+    for (i = 0; i < coords.length - 1; i++) {
+      var a = { lat: coords[i][0], lng: coords[i][1] };
+      var b = { lat: coords[i + 1][0], lng: coords[i + 1][1] };
+      var seg = CrawlLogic.haversine(a, b);
+      if (traveled + seg >= along) {
+        var t = seg ? (along - traveled) / seg : 0;
+        if (t < 0) t = 0;
+        if (t > 1) t = 1;
+        var rest = [[a.lat + (b.lat - a.lat) * t, a.lng + (b.lng - a.lng) * t]].concat(coords.slice(i + 1));
+        rest[0] = [state.user.lat, state.user.lng];
+        return rest;
+      }
+      traveled += seg;
+    }
+    return [[state.user.lat, state.user.lng], coords[coords.length - 1]];
   }
 
   /* Before Start, the map stays on stop 1. A GPS fix must not pan it away. */
@@ -646,8 +684,22 @@
     fittedKey = key;
     lastFit = [[next.lat, next.lng]];
     state.map.invalidateSize();
-    state.map.setView([next.lat, next.lng], 14, { animate: false });
-    shiftForCover();
+    withQuietMap(function () {
+      state.map.setView([next.lat, next.lng], 14, { animate: false });
+      shiftForCover();
+    });
+    if (!state.active) revealMap();
+  }
+
+  /* On a phone the order list sits under the map. After a new stop 1,
+     bring that pin back into view if the map has scrolled away. */
+  function revealMap() {
+    if (!state.map || window.innerWidth >= 740) return;
+    var box = state.map.getContainer();
+    if (!box) return;
+    var rect = box.getBoundingClientRect();
+    if (rect.bottom > 72 && rect.top < window.innerHeight * 0.4) return;
+    try { box.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" }); } catch (e) {}
   }
 
   function shiftForCover() {
@@ -1023,6 +1075,14 @@
     return 0;
   }
 
+  function showAvoidNote() {
+    var avoid = document.getElementById("nav-avoid");
+    if (!avoid) return;
+    var show = CrawlLogic.isMiniBarnStop(nextStop());
+    avoid.textContent = show ? CrawlLogic.avoidHandlebarLine() : "";
+    avoid.hidden = !show;
+  }
+
   function renderNav() {
     var banner = document.getElementById("nav-banner");
     var guide = document.getElementById("nav-resume");
@@ -1043,15 +1103,6 @@
     banner.hidden = false;
     banner.classList.remove("is-off");
     var holdReroute = state.rerouting || (state.rerouteUntil && Date.now() < state.rerouteUntil);
-    var miss = document.getElementById("nav-miss");
-    var missLink = document.getElementById("nav-miss-link");
-    var upcoming = nextStop();
-    if (missLink && upcoming) missLink.href = directionsURL(upcoming);
-    if (miss) {
-      var showMiss = !!state.navMiss && !holdReroute;
-      miss.hidden = !showMiss;
-      miss.classList.toggle("is-off", !showMiss);
-    }
     var street = document.getElementById("nav-street");
     var dist = document.getElementById("nav-turn-dist");
     var eta = document.getElementById("nav-eta");
@@ -1065,6 +1116,9 @@
       banner.classList.add("is-rerouting");
       if (street) street.textContent = "Rerouting";
       if (dist) dist.textContent = "Finding a new way.";
+      var holdThen = document.getElementById("nav-then");
+      if (holdThen) { holdThen.textContent = ""; holdThen.hidden = true; }
+      showAvoidNote();
       if (arrow) arrow.style.transform = "";
       if (eta) eta.textContent = "";
       if (time) time.textContent = "";
@@ -1075,6 +1129,9 @@
     if (!card) {
       if (street) street.textContent = "Finding the way";
       if (dist) dist.textContent = "";
+      var emptyThen = document.getElementById("nav-then");
+      if (emptyThen) { emptyThen.textContent = ""; emptyThen.hidden = true; }
+      showAvoidNote();
       if (eta) eta.textContent = "";
       if (time) time.textContent = "";
       return;
@@ -1082,22 +1139,31 @@
     if (arrow) {
       var svg = arrow.querySelector("svg");
       var deg = CrawlLogic.maneuverArrow ? CrawlLogic.maneuverArrow(card) : arrowAngle(card.modifier);
+      if (card.head) {
+        var ahead = bearingAhead();
+        if (ahead != null) deg = ahead;
+      }
       if (svg) svg.style.transform = "rotate(" + deg + "deg)";
     }
     var miles = CrawlLogic.formatMiles(card.distance);
-    if (street) street.textContent = card.arriving ? "Arriving" : card.street;
-    if (dist) {
-      dist.textContent = card.arriving
-        ? (state.nav && state.nav.standName ? state.nav.standName : "")
-        : (card.distance >= 40 ? miles : "");
+    var leftNow = state.nav ? (state.navProgress ? state.navProgress.distanceToEnd : state.nav.meters) : null;
+    if (!miles && leftNow != null) miles = CrawlLogic.formatMiles(leftNow);
+    if (street) street.textContent = card.arriving ? "Arriving" : (card.street || "Continue");
+    if (dist) dist.textContent = card.arriving ? "" : (miles || "Now");
+    var thenLine = document.getElementById("nav-then");
+    if (thenLine) {
+      thenLine.textContent = !card.arriving && card.thenText ? card.thenText : "";
+      thenLine.hidden = !thenLine.textContent;
     }
+    showAvoidNote();
     if (state.nav) {
       var left = state.navProgress ? state.navProgress.distanceToEnd : state.nav.meters;
       var ratio = state.nav.meters > 1 ? left / state.nav.meters : 1;
       var seconds = state.nav.seconds * ratio;
       var stand = state.nav.standName || "the stop";
-      if (eta) eta.textContent = "to " + stand;
-      if (time) time.textContent = CrawlLogic.formatEta(seconds);
+      var remain = [CrawlLogic.formatMiles(left), CrawlLogic.formatEta(seconds)].filter(Boolean).join(" · ");
+      if (eta) eta.textContent = remain;
+      if (time) time.textContent = "to " + stand;
     } else {
       if (eta) eta.textContent = "";
       if (time) time.textContent = "";
@@ -1159,16 +1225,23 @@
     if (prompts.length) speak(prompts[0].text);
   }
 
-  function straightNav(next) {
-    var meters = CrawlLogic.haversine(state.user, next);
-    return {
-      fallback: true,
-      coords: [[state.user.lat, state.user.lng], [next.lat, next.lng]],
-      meters: meters,
-      seconds: CrawlLogic.estimateSeconds(meters),
-      steps: [],
-      standName: shown(next)
-    };
+  function approachPoints(next) {
+    if (!CrawlLogic.isMiniBarnStop(next)) return [state.user, next];
+    var gate = CrawlLogic.whirlwindApproach();
+    return [state.user, gate, next];
+  }
+
+  /* A via point adds an "arrive" in the middle. That is not the stand. */
+  function dropViaArrivals(parsed) {
+    var steps = (parsed && parsed.steps) || [];
+    var out = [];
+    var i;
+    for (i = 0; i < steps.length; i++) {
+      if (steps[i] && steps[i].type === "arrive" && i < steps.length - 1) continue;
+      out.push(steps[i]);
+    }
+    parsed.steps = out;
+    return parsed;
   }
 
   function waitMs(ms) {
@@ -1189,10 +1262,11 @@
   }
 
   function useLeg(parsed, next, speakDepart) {
+    if (CrawlLogic.isMiniBarnStop(next)) parsed.avoidHandlebar = true;
     state.legLoading = false;
     state.rerouting = false;
     state.nav = parsed;
-    state.nav.coords = lineFromUser(parsed.coords);
+    state.nav.coords = parsed.anchored ? parsed.coords : lineFromUser(parsed.coords);
     state.nav.standName = shown(next);
     state.nav.sells = (next && next.sells) || "";
     if (speakDepart) {
@@ -1203,11 +1277,15 @@
     }
     applyNavProgress();
     updateLegReadout();
-    drawLive(state.nav.coords);
+    drawLive(coordsAhead(state.nav.coords));
     if (speakDepart && state.skipDepart) {
       state.skipDepart = false;
       state.navSpoken.depart = 1;
     } else if (speakDepart) speakDue(true);
+    if (parsed.avoidHandlebar && !state.navSpoken.avoidHandlebar) {
+      state.navSpoken.avoidHandlebar = 1;
+      speak(CrawlLogic.avoidHandlebarLine(), { force: true });
+    }
     renderNav();
     if (state.rerouteUntil && state.rerouteUntil > Date.now()) {
       setTimeout(renderNav, state.rerouteUntil - Date.now() + 30);
@@ -1221,44 +1299,73 @@
     if (!state.navOn || !state.active || !state.user || !next || !CrawlLogic.located(next)) return;
     var key = keyOf(next);
     if (reason !== "reroute" && state.nav && state.routedKey === key && !state.navMiss) return;
-    if (reason === "reroute" && Date.now() - (state.lastNavFetch || 0) < 20000) return;
+    if (reason === "reroute" && Date.now() - (state.lastNavFetch || 0) < 8000) return;
     if (state.legLoading && state.routedKey === key && reason !== "reroute") return;
     var token = ++navToken;
     state.routedKey = key;
     ensureRouteCache().then(function () {
       if (token !== navToken) return null;
       var cached = reason === "reroute" ? null : CrawlLogic.savedLegFromUser(state.routeCache, state.user, state.stands, next);
+      if (cached && CrawlLogic.isMiniBarnStop(next) && !CrawlLogic.arrivesByWhirlwind(cached)) cached = null;
       if (cached) {
         state.navMiss = false;
         state.lastNavFetch = Date.now();
         useLeg(cached, next, true);
-        return null;
+        return { kept: true };
+      }
+      var cover = reason === "reroute" ? null : CrawlLogic.savedRoadCovering(state.routeCache, state.user, next);
+      if (cover) {
+        state.navMiss = false;
+        useLeg(cover, next, true);
       }
       state.legLoading = true;
       state.lastNavFetch = Date.now();
       state.rerouting = reason === "reroute";
       if (state.rerouting) state.rerouteUntil = Date.now() + 1200;
       renderNav();
-      return fetchLiveRoute([state.user, next]);
-    }).then(function (r) {
-      if (!r || token !== navToken) return;
+      return fetchLiveRoute([state.user, next]).then(function (direct) {
+        if (!direct || token !== navToken) return { skip: true };
+        var parsed = dropViaArrivals(CrawlLogic.parseOsrmRoute(direct.raw, shown(next)));
+        parsed.fallback = false;
+        parsed.cached = false;
+        /* Handlebar Road may be the road the driver is already on.
+           That is fine when the route then leaves it for Highland
+           Valley and enters the market on Whirlwind Lane. */
+        if (!CrawlLogic.isMiniBarnStop(next) || CrawlLogic.arrivesByWhirlwind(parsed)) return parsed;
+        return fetchLiveRoute(approachPoints(next)).then(function (via) {
+          if (!via || token !== navToken) return { skip: true };
+          var second = dropViaArrivals(CrawlLogic.parseOsrmRoute(via.raw, shown(next)));
+          second.fallback = false;
+          second.cached = false;
+          if (CrawlLogic.arrivesByWhirlwind(second)) return second;
+          return null;
+        });
+      });
+    }).then(function (parsed) {
+      if (token !== navToken || !parsed || parsed.kept || parsed.skip) return;
       state.navMiss = false;
-      var parsed = CrawlLogic.parseOsrmRoute(r.raw, shown(next));
-      parsed.fallback = false;
-      parsed.cached = false;
       useLeg(parsed, next, true);
     }).catch(function () {
       if (token !== navToken) return;
       state.legLoading = false;
       state.rerouting = false;
-      state.navMiss = true;
-      if (state.nav && state.nav.coords && state.nav.coords.length > 2) {
+      state.navMiss = false;
+      if (state.nav && state.nav.coords && state.nav.coords.length > 8 && !state.nav.fallback) {
         applyNavProgress();
         renderNav();
         return;
       }
-      var cached = CrawlLogic.savedLegFromUser(state.routeCache, state.user, state.stands, next);
-      useLeg(cached || straightNav(next), next, !cached);
+      var saved = CrawlLogic.savedLegFromUser(state.routeCache, state.user, state.stands, next);
+      if (saved && CrawlLogic.isMiniBarnStop(next) && !CrawlLogic.arrivesByWhirlwind(saved)) saved = null;
+      if (!saved) saved = CrawlLogic.savedRoadCovering(state.routeCache, state.user, next);
+      if (saved && saved.coords && saved.coords.length > 8) {
+        useLeg(saved, next, true);
+        return;
+      }
+      /* No road route. Do not draw a straight line across open land. */
+      state.nav = null;
+      drawLive(null);
+      renderNav();
     });
   }
 
@@ -1293,25 +1400,68 @@
   }
 
   function followDriver() {
-    /* The map stays north-up. Only the sleigh turns to the heading.
-       The turn card covers the top of the map, so the car sits in
-       the map that is still visible under that card. */
+    /* North stays up. The car sits low in the map that is still visible
+       under the turn card, and a little back from the direction of
+       travel so the road ahead is on the screen. */
     if (!state.follow || !state.map || !state.user || !state.navOn) return;
     var z = state.map.getZoom();
     if (!state.navZoomed || z < 15) {
       z = 16;
       state.navZoomed = true;
     }
-    state.map.setView([state.user.lat, state.user.lng], z, { animate: false });
+    var ll = [state.user.lat, state.user.lng];
+    withQuietMap(function () { state.map.setView(ll, z, { animate: false }); });
+    var size = state.map.getSize();
+    if (!size || !size.y) return;
     var banner = document.getElementById("nav-banner");
-    if (!banner || banner.hidden) return;
     var mapRect = state.map.getContainer().getBoundingClientRect();
-    var visibleTop = Math.max(mapRect.top, banner.getBoundingClientRect().bottom);
-    if (visibleTop >= mapRect.bottom - 40) return;
-    var visibleMid = (visibleTop + mapRect.bottom) / 2;
-    var mapMid = (mapRect.top + mapRect.bottom) / 2;
-    var shift = Math.round(mapMid - visibleMid);
-    if (shift) state.map.panBy([0, shift], { animate: false });
+    var visibleTop = 8;
+    if (banner && !banner.hidden) {
+      visibleTop = Math.max(8, banner.getBoundingClientRect().bottom - mapRect.top + 12);
+    }
+    var visibleH = size.y - visibleTop;
+    if (visibleH < 80) return;
+    var x = size.x / 2;
+    var y = visibleTop + visibleH * 0.72;
+    if (state.heading != null && isFinite(state.heading)) {
+      var rad = state.heading * Math.PI / 180;
+      x -= Math.sin(rad) * 64;
+      y += Math.cos(rad) * 64;
+    }
+    var pt = state.map.latLngToContainerPoint(ll);
+    var dx = pt.x - x;
+    var dy = pt.y - y;
+    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) withQuietMap(function () { state.map.panBy([dx, dy], { animate: false }); });
+  }
+
+  /* Compass bearing of the road still ahead, so a "head out" arrow
+     matches the line on the map. Up on the arrow is north. */
+  function bearingAhead() {
+    var coords = state.nav && state.nav.coords;
+    if (!state.user || !coords || coords.length < 2) return null;
+    var traveled = 0;
+    var start = 0;
+    var along = state.navProgress && isFinite(state.navProgress.along) ? state.navProgress.along : 0;
+    var i;
+    for (i = 0; i < coords.length - 1; i++) {
+      var seg = CrawlLogic.haversine(
+        { lat: coords[i][0], lng: coords[i][1] },
+        { lat: coords[i + 1][0], lng: coords[i + 1][1] }
+      );
+      if (traveled + seg >= along) { start = i; break; }
+      traveled += seg;
+    }
+    var from = { lat: coords[start][0], lng: coords[start][1] };
+    var goal = null;
+    var hop = 0;
+    for (i = start; i < coords.length - 1; i++) {
+      var b = { lat: coords[i + 1][0], lng: coords[i + 1][1] };
+      hop += CrawlLogic.haversine(i === start ? from : { lat: coords[i][0], lng: coords[i][1] }, b);
+      goal = b;
+      if (hop >= 70) break;
+    }
+    if (!goal) return null;
+    return CrawlLogic.bearing(state.user, goal);
   }
 
   function followEdge() {
@@ -1364,6 +1514,7 @@
     updateLegReadout();
     if (state.navOn) {
       maybeReroute();
+      if (state.nav && state.nav.coords && !state.rerouting) drawLive(coordsAhead(state.nav.coords));
       if (!state.rerouting) speakDue(false);
       renderNav();
       followDriver();
@@ -1379,9 +1530,16 @@
     node.classList.toggle("is-off", !on);
   }
 
+  function choosingOrder() {
+    return !state.active && !state.ended && !state.welcomed && visitedCount() === 0 && skipCount() === 0;
+  }
+
   function paintPaused(kind) {
     var box = document.getElementById("loc-off");
     if (!box) return;
+    /* Before Start, the screen is only for picking an order. Arrival
+       and the location card wait until the tour is actually running. */
+    if (choosingOrder()) kind = "";
     var text = document.getElementById("loc-paused");
     var actions = box.querySelector(".loc-off-actions");
     if (!kind) {
@@ -1812,11 +1970,23 @@
     var j = i + dir;
     if (j < 0 || j >= state.stands.length) return;
     if (isDone(state.stands[j])) return;
+    var beforeLead = nextStop();
     var tmp = state.stands[i];
     state.stands[i] = state.stands[j];
     state.stands[j] = tmp;
     state.custom = true;
     normalize();
+    var lead = nextStop();
+    if (!beforeLead || !lead || keyOf(beforeLead) !== keyOf(lead)) {
+      fittedKey = "";
+      previewLead = "";
+      if (state.navOn) {
+        state.nav = null;
+        state.navProgress = null;
+        state.routedKey = "";
+        state.navMiss = false;
+      }
+    }
     save();
     render();
     refreshRoute();
@@ -2122,12 +2292,57 @@
     state.stands.forEach(function (s) {
       if (next.indexOf(s) < 0) next.push(s);
     });
+    var previous = nextStop();
     state.stands = next;
     state.custom = true;
     normalize();
+    var lead = nextStop();
+    if (!previous || !lead || keyOf(previous) !== keyOf(lead)) {
+      fittedKey = "";
+      if (state.navOn) {
+        state.nav = null;
+        state.navProgress = null;
+        state.routedKey = "";
+        state.navMiss = false;
+      }
+    }
     save();
     render();
     refreshRoute();
+    if (state.active && state.navOn && lead && (!previous || keyOf(previous) !== keyOf(lead))) {
+      speak(CrawlLogic.headingLine(shown(lead), roadSeconds()), { force: true, gesture: true });
+    }
+  }
+
+  /* While a finger is still down, move the highlighted stop 1 pin.
+     The list itself is not rebuilt until the finger lifts. */
+  function previewLeadPin() {
+    if (!state.map || !state.markers || !el.order || state.active) return;
+    var rows = el.order.children;
+    var key = "";
+    var i;
+    for (i = 0; i < rows.length; i++) {
+      if (rows[i].getAttribute("data-visited") === "1") continue;
+      key = rows[i].getAttribute("data-key") || "";
+      break;
+    }
+    if (!key || key === previewLead) return;
+    var stand = null;
+    for (i = 0; i < state.stands.length; i++) if (keyOf(state.stands[i]) === key) stand = state.stands[i];
+    if (!stand || !CrawlLogic.located(stand)) return;
+    previewLead = key;
+    fittedKey = "";
+    state.markers.clearLayers();
+    L.marker([stand.lat, stand.lng], {
+      icon: pinIcon(1, "next", true),
+      title: shown(stand),
+      zIndexOffset: 400
+    }).addTo(state.markers);
+    state.map.invalidateSize();
+    withQuietMap(function () {
+      state.map.setView([stand.lat, stand.lng], 14, { animate: false });
+      shiftForCover();
+    });
   }
 
   function focusStand(key) {
@@ -2516,6 +2731,7 @@
   function beginTour() {
     var firstWords = !state.welcomed && visitedCount() === 0 && skipCount() === 0;
     state.navOn = true;
+    drawUser();
     state.nav = null;
     state.navProgress = null;
     state.routedKey = "";
@@ -2539,6 +2755,13 @@
     speak(line, { force: true, gesture: true });
     closeMore();
     startWatch();
+    if (state.map) {
+      setTimeout(function () {
+        if (!state.map) return;
+        state.map.invalidateSize();
+        followDriver();
+      }, 80);
+    }
   }
 
   function replayVoice() {
@@ -2772,6 +2995,7 @@
 
     document.addEventListener("pointermove", onOrderPointerMove);
     document.addEventListener("pointerup", onOrderPointerUp);
+    if (el.order) el.order.addEventListener("scroll", onOrderScroll, { passive: true });
     document.addEventListener("pointercancel", onOrderPointerUp);
 
     document.addEventListener("touchmove", function (e) {
@@ -2824,9 +3048,13 @@
     if (!drag || drag.lifted) return;
     if (drag.timer) { clearTimeout(drag.timer); drag.timer = null; }
     drag.lifted = true;
+    drag.scrollHold = el.order ? el.order.scrollTop : 0;
     drag.row.classList.add("is-lifted");
     document.documentElement.classList.add("is-reordering");
-    try { drag.row.setPointerCapture(drag.pointer); } catch (err) {}
+    previewLead = "";
+    try {
+      if (document.documentElement.setPointerCapture) document.documentElement.setPointerCapture(drag.pointer);
+    } catch (err) {}
     try { if (navigator.vibrate) navigator.vibrate(12); } catch (err2) {}
     stickRow();
     autoScrollStart();
@@ -2847,7 +3075,9 @@
   }
 
   function flipRows(prev) {
-    if (reduced) return;
+    /* While the finger is down, rows must stay where the layout puts
+       them. A slide makes the row under the finger one slot off. */
+    if (reduced || (drag && drag.lifted)) return;
     var i;
     for (i = 0; i < prev.length; i++) {
       var node = prev[i].el;
@@ -2890,34 +3120,50 @@
     if (!drag || !drag.lifted || !el.order) return;
     drag.xNow = x;
     drag.yNow = y;
-    var rows = el.order.children;
-    var spots = [];
+    var list = el.order;
+    var rows = list.children;
+    var others = [];
     var i;
     for (i = 0; i < rows.length; i++) {
       if (rows[i] === drag.row) continue;
       if (rows[i].getAttribute("data-visited") === "1") continue;
-      var r = rows[i].getBoundingClientRect();
-      spots.push({ el: rows[i], mid: r.top + r.height / 2 });
+      others.push(rows[i]);
     }
-    var target = null;
-    var after = false;
-    for (i = 0; i < spots.length; i++) {
-      if (y < spots[i].mid) { target = spots[i].el; break; }
+    if (!others.length) { stickRow(); return; }
+    var listRect = list.getBoundingClientRect();
+    /* The finger scrolls the list from outside the rows. Reordering
+       waits until it is actually over a row. */
+    if (y < listRect.top || y >= listRect.bottom) { stickRow(); return; }
+    var scroll = drag.scrollHold != null ? drag.scrollHold : list.scrollTop;
+    var contentY = (y - listRect.top) + scroll - list.clientTop;
+    var holeTop = drag.row.offsetTop;
+    var holeH = drag.row.offsetHeight;
+    if (contentY >= holeTop && contentY < holeTop + holeH) { stickRow(); return; }
+    var hit = null;
+    for (i = 0; i < others.length; i++) {
+      var rowTop = others[i].offsetTop;
+      if (contentY >= rowTop && contentY < rowTop + others[i].offsetHeight) { hit = others[i]; break; }
     }
-    if (!target && spots.length) {
-      target = spots[spots.length - 1].el;
-      after = true;
+    var placeBefore = true;
+    if (!hit) {
+      hit = contentY < others[0].offsetTop ? others[0] : others[others.length - 1];
+      placeBefore = contentY < others[0].offsetTop;
+    } else if (holeTop < hit.offsetTop) {
+      placeBefore = false;
     }
-    if (target) {
-      var parent = drag.row.parentNode;
-      var before = orderSig();
-      var prev = positions();
-      parent.insertBefore(drag.row, after ? target.nextSibling : target);
-      if (orderSig() !== before) {
-        renumberRows();
-        flipRows(prev);
-        drag.moved = true;
-      }
+    if (placeBefore && drag.row.nextSibling === hit) { stickRow(); return; }
+    if (!placeBefore && hit.nextSibling === drag.row) { stickRow(); return; }
+    var heldScroll = list.scrollTop;
+    var before = orderSig();
+    var prev = positions();
+    list.insertBefore(drag.row, placeBefore ? hit : hit.nextSibling);
+    if (list.scrollTop !== heldScroll) list.scrollTop = heldScroll;
+    drag.scrollHold = list.scrollTop;
+    if (orderSig() !== before) {
+      renumberRows();
+      flipRows(prev);
+      drag.moved = true;
+      previewLeadPin();
     }
     stickRow();
   }
@@ -2943,20 +3189,37 @@
     function frame() {
       if (!drag || !drag.lifted) { scrollRaf = 0; return; }
       var y = drag.yNow;
-      var margin = 72;
-      var maxStep = 16;
+      var list = el.order;
+      var rect = list ? list.getBoundingClientRect() : null;
+      var edge = 36;
+      var maxStep = 14;
       var dy = 0;
-      if (y < margin) dy = -Math.max(2, Math.ceil((margin - y) / margin * maxStep));
-      else if (y > window.innerHeight - margin) dy = Math.max(2, Math.ceil((y - (window.innerHeight - margin)) / margin * maxStep));
+      if (rect && rect.height > edge * 2) {
+        if (y < rect.top + edge) dy = -Math.max(3, Math.ceil((rect.top + edge - y) / edge * maxStep));
+        else if (y > rect.bottom - edge) dy = Math.max(3, Math.ceil((y - (rect.bottom - edge)) / edge * maxStep));
+      }
       if (dy) {
         var box = scroller();
+        drag.scrollFixing = true;
         if (box === window) window.scrollBy(0, dy);
         else box.scrollTop += dy;
+        if (box !== window) drag.scrollHold = box.scrollTop;
+        drag.scrollFixing = false;
         placeRow(drag.xNow, drag.yNow);
       }
       scrollRaf = requestAnimationFrame(frame);
     }
     scrollRaf = requestAnimationFrame(frame);
+  }
+
+  /* The list scrolls itself by about one row when a card moves upward.
+     That puts the finger over the card that just slipped. Undo it. */
+  function onOrderScroll() {
+    if (!drag || !drag.lifted || drag.scrollHold == null || !el.order || drag.scrollFixing) return;
+    if (Math.abs(el.order.scrollTop - drag.scrollHold) <= 1) return;
+    drag.scrollFixing = true;
+    el.order.scrollTop = drag.scrollHold;
+    drag.scrollFixing = false;
   }
 
   function onOrderPointerMove(e) {
@@ -2984,14 +3247,10 @@
     var row = info.row;
     if (!info.lifted) return;
     suppressClick = true;
-    row.style.transition = "transform .22s ease, box-shadow .22s ease";
-    row.style.transform = "";
     row.classList.remove("is-lifted");
-    setTimeout(function () {
-      if (row && row.style) row.style.transition = "";
-      if (info.moved) commitDomOrder();
-      suppressClick = false;
-    }, info.moved ? 230 : 0);
+    row.style.transform = "";
+    if (info.moved) commitDomOrder();
+    setTimeout(function () { suppressClick = false; }, 280);
   }
 
   function onOrderPointerUp(e) {

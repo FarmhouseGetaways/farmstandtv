@@ -1029,6 +1029,53 @@
     return s;
   }
 
+  /* Mini Barn Market is on Whirlwind Lane. A point on that lane, north
+     of the stand and south of Highland Valley, so the last stretch of
+     every approach is Whirlwind and not the road beside it. */
+  var WHIRLWIND_APPROACH = { lat: 33.0240, lng: -116.93165 };
+  var AVOID_HANDLEBAR_LINE = "No Handlebar Road. Make sure to turn onto Whirlwind Lane.";
+
+  function isMiniBarnStop(stand) {
+    if (!stand) return false;
+    var n = norm(stand.crawlName || stand.stampName || stand.name || "");
+    return n === "mini barn market";
+  }
+
+  function stepOnHandlebar(step) {
+    return !!(step && /handlebar/i.test(step.name || ""));
+  }
+
+  function routeUsesHandlebar(route) {
+    var steps = (route && route.steps) || [];
+    var i;
+    for (i = 0; i < steps.length; i++) if (stepOnHandlebar(steps[i])) return true;
+    return false;
+  }
+
+  /* The last named road into the stand. A tiny unnamed driveway snap
+     after Whirlwind still counts as entering on Whirlwind. */
+  function arrivesByWhirlwind(route) {
+    var steps = (route && route.steps) || [];
+    var i, name, dist;
+    for (i = steps.length - 1; i >= 0; i--) {
+      if (!steps[i] || steps[i].type === "arrive") continue;
+      name = String(steps[i].name || "");
+      dist = Number(steps[i].distance) || 0;
+      if (/handlebar/i.test(name)) return false;
+      if (/whirlwind/i.test(name)) return true;
+      if (name && dist > 30) return false;
+    }
+    return !routeUsesHandlebar(route);
+  }
+
+  function whirlwindApproach() {
+    return { lat: WHIRLWIND_APPROACH.lat, lng: WHIRLWIND_APPROACH.lng };
+  }
+
+  function avoidHandlebarLine() {
+    return AVOID_HANDLEBAR_LINE;
+  }
+
   function compassName(bearing) {
     if (bearing == null || !isFinite(bearing)) return "";
     var names = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"];
@@ -1043,6 +1090,7 @@
 
   function maneuverSpoken(step) {
     if (!step) return false;
+    if (stepOnHandlebar(step)) return false;
     var type = step.type || "";
     var mod = step.modifier || "";
     if (type === "arrive" || type === "depart") return false;
@@ -1100,6 +1148,18 @@
   function departPrompt(route) {
     var steps = (route && route.steps) || [];
     if (!steps.length || steps[0].type !== "depart") return "Head out.";
+    var first = steps[0];
+    var nextNamed = null;
+    var i;
+    for (i = 1; i < steps.length; i++) {
+      if (steps[i].type === "arrive") break;
+      if (maneuverSpoken(steps[i]) && roadName(steps[i].name)) { nextNamed = steps[i]; break; }
+    }
+    /* A long stretch with no street name is the road we do not announce.
+       The first thing to say is the turn off it, not the road after. */
+    if ((stepOnHandlebar(first) || !roadName(first.name)) && (Number(first.distance) || 0) > 80 && nextNamed) {
+      return turnClause(nextNamed) + ".";
+    }
     return headCue(route).text + ".";
   }
 
@@ -1270,7 +1330,7 @@
   }
 
   function shouldReroute(streak, sinceMs) {
-    return streak >= 3 && sinceMs >= 20000;
+    return streak >= 2 && sinceMs >= 8000;
   }
 
   function routeCacheKey(fromStand, toStand) {
@@ -1315,6 +1375,114 @@
     });
     if (!best) return null;
     return cachedLeg(cache, best, next);
+  }
+
+  /* How far the person is from a saved road line, and how much of that
+     line is still ahead of them. */
+  function routeOffset(user, coords) {
+    if (!located(user) || !coords || coords.length < 2) return null;
+    var best = null;
+    var traveled = 0;
+    var i;
+    for (i = 0; i < coords.length - 1; i++) {
+      var a = { lat: coords[i][0], lng: coords[i][1] };
+      var b = { lat: coords[i + 1][0], lng: coords[i + 1][1] };
+      var proj = projectPoint(user, a, b);
+      var along = traveled + proj.t * proj.segMeters;
+      if (!best || proj.meters < best.meters) best = { meters: proj.meters, along: along };
+      traveled += proj.segMeters;
+    }
+    if (!best) return null;
+    best.total = traveled;
+    best.remain = Math.max(0, traveled - best.along);
+    return best;
+  }
+
+  /* A saved driving line can stand in when the live routers are down,
+     if the person is already on that line. Stand-to-stand legs are not
+     used from the middle of the road; those stay for someone at the stand. */
+  var ROAD_COVER_M = 35;
+
+  /* The part of a saved road still in front of the visitor. The line
+     starts beside them and only runs toward the stop. */
+  function roadAhead(route, user) {
+    var off = routeOffset(user, route && route.coords);
+    if (!off || off.meters > ROAD_COVER_M || off.remain < 40) return null;
+    var coords = route.coords;
+    var traveled = 0;
+    var kept = null;
+    var i;
+    for (i = 0; i < coords.length - 1; i++) {
+      var a = { lat: coords[i][0], lng: coords[i][1] };
+      var b = { lat: coords[i + 1][0], lng: coords[i + 1][1] };
+      var seg = haversine(a, b);
+      if (traveled + seg + 0.5 >= off.along) {
+        var t = seg ? (off.along - traveled) / seg : 0;
+        if (t < 0) t = 0;
+        if (t > 1) t = 1;
+        kept = [[user.lat, user.lng]];
+        if (t < 0.98) kept.push([a.lat + (b.lat - a.lat) * t, a.lng + (b.lng - a.lng) * t]);
+        var j;
+        for (j = i + 1; j < coords.length; j++) kept.push(coords[j]);
+        break;
+      }
+      traveled += seg;
+    }
+    if (!kept || kept.length < 2) return null;
+    var shift = off.along;
+    var steps = [];
+    (route.steps || []).forEach(function (s) {
+      if ((Number(s.endM) || 0) <= shift + 0.5) return;
+      var startM = Math.max(0, (Number(s.startM) || 0) - shift);
+      var endM = (Number(s.endM) || 0) - shift;
+      steps.push({
+        type: s.type,
+        modifier: s.modifier,
+        name: s.name,
+        bearing: s.bearing,
+        lat: s.lat,
+        lng: s.lng,
+        distance: Math.max(0, endM - startM),
+        startM: startM,
+        endM: endM
+      });
+    });
+    return {
+      coords: kept,
+      meters: off.remain,
+      seconds: route.meters ? (Number(route.seconds) || 0) * off.remain / route.meters : 0,
+      steps: steps,
+      standName: route.standName || "",
+      fallback: false,
+      cached: true,
+      anchored: true
+    };
+  }
+
+  function savedRoadCovering(cache, user, next) {
+    if (!located(user) || !located(next) || !cache || !cache.routes) return null;
+    var dest = slugify(next.crawlName || next.name || "");
+    var best = null;
+    var bestOff = ROAD_COVER_M;
+    var keys = Object.keys(cache.routes);
+    var i;
+    for (i = 0; i < keys.length; i++) {
+      var key = keys[i];
+      if (key.indexOf("road-") !== 0) continue;
+      var parts = key.split("|");
+      if (parts[parts.length - 1] !== dest) continue;
+      var hit = cache.routes[key];
+      if (!hit || !hit.coords || hit.coords.length < 8) continue;
+      var sliced = roadAhead(hit, user);
+      if (!sliced) continue;
+      var off = routeOffset(user, hit.coords);
+      if (!off || off.meters > bestOff) continue;
+      bestOff = off.meters;
+      sliced.standName = (next.crawlName || next.name) || "";
+      best = sliced;
+    }
+    if (best && isMiniBarnStop(next) && !arrivesByWhirlwind(best)) return null;
+    return best;
   }
 
   /* Live routing is only for a reroute or a leg we did not precompute.
@@ -1504,6 +1672,7 @@
      the old robot phrase, and a personal name stay out of the audio. */
   function voiceLineAllowed(text) {
     var s = String(text || "");
+    if (voiceText(s) === AVOID_HANDLEBAR_LINE) return true;
     if (/self-guided/i.test(s)) return false;
     if (/red barn/i.test(s)) return false;
     if (/handlebar/i.test(s)) return false;
@@ -1719,6 +1888,7 @@
       "Starting from the East side.",
       "Starting from the West side.",
       "Rerouting.",
+      AVOID_HANDLEBAR_LINE,
       stampSpeech("", null)
     ];
   }
@@ -2035,7 +2205,6 @@
     var steps = route.steps || [];
     var cur = steps[progress.stepIndex] || {};
     var step = upcomingStep(route, progress) || {};
-    var street = roadName(step.name) || "";
     if (step.type === "arrive" || cur.type === "arrive" || progress.distanceToEnd <= NAV_ARRIVE_M) {
       return {
         modifier: "straight",
@@ -2043,31 +2212,92 @@
         head: false,
         street: "Arriving",
         distance: progress.distanceToEnd,
-        arriving: true
+        arriving: true,
+        thenText: "",
+        avoidNote: route.avoidHandlebar ? AVOID_HANDLEBAR_LINE : ""
       };
     }
     /* A few yards of unnamed depart is not a turn. Say the road you
-       are heading onto, and point the arrow along that road. */
-    if (cur.type === "depart" && progress.distanceToManeuver < 80) {
+       are heading onto, and point the arrow along that road. A real
+       turn, including the one off a road we do not name, stays a turn. */
+    var shortShuffle = cur.type === "depart" && progress.distanceToManeuver < 80 &&
+      (Number(cur.distance) || 0) < 80 && !roadName(cur.name);
+    if (shortShuffle) {
       var head = headCue(route);
+      var nextName = roadName(step.name);
+      var thenText = (maneuverSpoken(step) && nextName && head.text.indexOf(nextName) === -1)
+        ? "Then " + lowerFirst(turnClause(step))
+        : thenLine(route, progress, step);
       return {
         modifier: "straight",
         bearing: head.bearing,
         head: head.bearing != null,
         street: head.text,
         distance: progress.distanceToManeuver,
-        arriving: false
+        arriving: false,
+        thenText: thenText,
+        avoidNote: route.avoidHandlebar ? AVOID_HANDLEBAR_LINE : ""
       };
     }
-    if (!street) street = turnClause(step);
+    var said = instructionFor(cur, step);
     return {
-      modifier: step.modifier || "straight",
+      modifier: said.modifier,
+      bearing: said.bearing,
+      head: said.head,
+      street: said.street,
+      distance: progress.distanceToManeuver,
+      arriving: false,
+      thenText: thenLine(route, progress, step),
+      avoidNote: route.avoidHandlebar ? AVOID_HANDLEBAR_LINE : ""
+    };
+  }
+
+  /* The words on the turn card. A turn names the maneuver and the road.
+     A nameless driveway snap does not replace the road you are on. */
+  function instructionFor(cur, step) {
+    if (step && maneuverSpoken(step) && roadName(step.name)) {
+      return {
+        modifier: step.modifier || "straight",
+        bearing: null,
+        head: false,
+        street: turnClause(step)
+      };
+    }
+    var riding = roadName(cur && cur.name) || roadName(step && step.name);
+    if (riding) {
+      return {
+        modifier: "straight",
+        bearing: cur && cur.bearing != null && isFinite(cur.bearing) ? cur.bearing : null,
+        head: false,
+        street: "Continue on " + riding
+      };
+    }
+    return {
+      modifier: (step && step.modifier) || "straight",
       bearing: null,
       head: false,
-      street: street,
-      distance: progress.distanceToManeuver,
-      arriving: false
+      street: step ? turnClause(step) : "Continue"
     };
+  }
+
+  /* The maneuver after the one on the banner, in the same words the
+     voice uses. Empty when the next thing is the stand itself. */
+  function thenLine(route, progress, upcoming) {
+    var steps = (route && route.steps) || [];
+    var start = 0;
+    var i;
+    for (i = 0; i < steps.length; i++) {
+      if (steps[i] === upcoming) { start = i + 1; break; }
+    }
+    if (!start && progress) start = (progress.stepIndex || 0) + 2;
+    for (i = start; i < steps.length; i++) {
+      if (!steps[i] || steps[i].type === "arrive") return "";
+      if (!maneuverSpoken(steps[i]) || !roadName(steps[i].name)) continue;
+      var clause = turnClause(steps[i]);
+      if (!clause || clause === "Continue") return "";
+      return "Then " + lowerFirst(clause);
+    }
+    return "";
   }
 
   function navPrefs(saved) {
@@ -2110,6 +2340,11 @@
     NAV_ARRIVE_M: NAV_ARRIVE_M,
     NAV_OFF_M: NAV_OFF_M,
     roadName: roadName,
+    isMiniBarnStop: isMiniBarnStop,
+    routeUsesHandlebar: routeUsesHandlebar,
+    arrivesByWhirlwind: arrivesByWhirlwind,
+    whirlwindApproach: whirlwindApproach,
+    avoidHandlebarLine: avoidHandlebarLine,
     departPrompt: departPrompt,
     maneuverArrow: maneuverArrow,
     duePrompts: duePrompts,
@@ -2121,6 +2356,7 @@
     routeCacheKey: routeCacheKey,
     cachedLeg: cachedLeg,
     savedLegFromUser: savedLegFromUser,
+    savedRoadCovering: savedRoadCovering,
     SAVED_LEG_NEAR_M: SAVED_LEG_NEAR_M,
     routeAttemptPlan: routeAttemptPlan,
     displayName: displayName,

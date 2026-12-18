@@ -580,6 +580,65 @@ test("turn prompts, off-route rerouting, and arrival follow the leg", function (
   assert.equal(L.departPrompt(route), "Head east on Whirlwind Lane.");
   assert.equal(L.roadName("Handlebar Road"), "");
   assert.equal(L.turnClause({ type: "turn", modifier: "left", name: "Handlebar Road" }), "Turn left");
+  assert.equal(L.isMiniBarnStop({ name: "Mini Barn Market" }), true);
+  assert.equal(L.isMiniBarnStop({ name: "Amor Mi Vida Farm" }), false);
+  assert.equal(L.routeUsesHandlebar({ steps: [{ name: "Handlebar Road", type: "turn" }] }), true);
+  assert.equal(L.routeUsesHandlebar({ steps: [{ name: "Whirlwind Lane", type: "turn" }] }), false);
+  assert.equal(L.arrivesByWhirlwind({
+    steps: [
+      { type: "turn", name: "Highland Valley Road", distance: 400 },
+      { type: "turn", name: "Whirlwind Lane", distance: 200 },
+      { type: "arrive", name: "", distance: 0 }
+    ]
+  }), true);
+  assert.equal(L.arrivesByWhirlwind({
+    steps: [
+      { type: "turn", name: "Handlebar Road", distance: 300 },
+      { type: "arrive", name: "", distance: 0 }
+    ]
+  }), false);
+  assert.equal(L.arrivesByWhirlwind({
+    steps: [
+      { type: "depart", name: "Handlebar Road", distance: 340 },
+      { type: "turn", name: "Highland Valley Road", distance: 580 },
+      { type: "turn", name: "Whirlwind Lane", distance: 380 },
+      { type: "arrive", name: "", distance: 0 }
+    ]
+  }), true);
+  assert.equal(L.voiceLineAllowed(L.avoidHandlebarLine()), true);
+  assert.equal(L.voiceLineAllowed("Turn left onto Handlebar Road."), false);
+  assert.equal(L.voiceLineAllowed("Head to Red Barn Ranch."), false);
+  assert.equal(L.avoidHandlebarLine(), "No Handlebar Road. Make sure to turn onto Whirlwind Lane.");
+  var onHandlebar = L.navBanner({
+    stepIndex: 0, distanceToManeuver: 340, distanceToEnd: 1300, offMeters: 0, along: 0, total: 1300
+  }, {
+    avoidHandlebar: true,
+    steps: [
+      { type: "depart", modifier: "", name: "Handlebar Road", distance: 340, startM: 0, endM: 340 },
+      { type: "end of road", modifier: "left", name: "Highland Valley Road", distance: 580, startM: 340, endM: 920 },
+      { type: "turn", modifier: "sharp left", name: "Whirlwind Lane", distance: 380, startM: 920, endM: 1300 },
+      { type: "turn", modifier: "left", name: "", distance: 8, startM: 1300, endM: 1308 },
+      { type: "arrive", name: "", distance: 0, startM: 1308, endM: 1308 }
+    ]
+  });
+  assert.equal(onHandlebar.street, "Turn left onto Highland Valley Road");
+  assert.equal(onHandlebar.thenText, "Then turn sharp left onto Whirlwind Lane");
+  var onWhirlwind = L.navBanner({
+    stepIndex: 2, distanceToManeuver: 320, distanceToEnd: 328, offMeters: 0, along: 980, total: 1308
+  }, onHandlebar && {
+    avoidHandlebar: true,
+    steps: [
+      { type: "depart", modifier: "", name: "Handlebar Road", distance: 340, startM: 0, endM: 340 },
+      { type: "end of road", modifier: "left", name: "Highland Valley Road", distance: 580, startM: 340, endM: 920 },
+      { type: "turn", modifier: "sharp left", name: "Whirlwind Lane", distance: 380, startM: 920, endM: 1300 },
+      { type: "turn", modifier: "left", name: "", distance: 8, startM: 1300, endM: 1308 },
+      { type: "arrive", name: "", distance: 0, startM: 1308, endM: 1308 }
+    ]
+  });
+  assert.equal(onWhirlwind.street, "Continue on Whirlwind Lane");
+  assert.equal(onWhirlwind.thenText, "");
+  assert.equal(/turn left$/i.test(onWhirlwind.street), false);
+  assert.equal(/17054|red barn/i.test(L.avoidHandlebarLine()), false);
 
   var spoken = {};
   var said = [];
@@ -607,9 +666,25 @@ test("turn prompts, off-route rerouting, and arrival follow the leg", function (
   assert.equal(said.length, 4);
 
   var banner = L.navBanner(L.routeProgress(eastOf(lat, lng, 800), route, null), route);
-  assert.equal(banner.street, "Dye Road");
+  assert.equal(banner.street, "Turn left onto Dye Road");
   assert.equal(banner.modifier, "left");
   assert.equal(banner.arriving, false);
+  assert.equal(banner.thenText, "");
+  var twoTurns = {
+    coords: route.coords,
+    meters: route.meters,
+    seconds: route.seconds,
+    standName: route.standName,
+    steps: [
+      route.steps[0],
+      { type: "turn", modifier: "left", name: "Dye Road", distance: 200, startM: 1600, endM: 1800 },
+      { type: "turn", modifier: "right", name: "Main Street", distance: 200, startM: 1800, endM: 2000 },
+      route.steps[2]
+    ]
+  };
+  var earlyBanner = L.navBanner(L.routeProgress(eastOf(lat, lng, 800), twoTurns, null), twoTurns);
+  assert.equal(earlyBanner.street, "Turn left onto Dye Road");
+  assert.equal(earlyBanner.thenText, "Then turn right onto Main Street");
   assert.equal(banner.head, false);
   assert.equal(L.maneuverArrow(banner), -90);
 
@@ -652,8 +727,9 @@ test("turn prompts, off-route rerouting, and arrival follow the leg", function (
   assert.equal(streak, 1);
   streak = L.offRouteStreak(streak, mid.offMeters, 12);
   streak = L.offRouteStreak(streak, mid.offMeters, 12);
-  assert.equal(L.shouldReroute(streak, 15000), false);
-  assert.equal(L.shouldReroute(streak, 20000), true);
+  assert.equal(L.shouldReroute(1, 8000), false);
+  assert.equal(L.shouldReroute(streak, 7000), false);
+  assert.equal(L.shouldReroute(streak, 8000), true);
   assert.equal(L.offRouteStreak(streak, 10, 10), 0);
 
   var parsed = L.parseOsrmRoute({
@@ -710,6 +786,17 @@ test("planned crawl legs are already saved, and a reroute waits its turn", funct
   for (i = 0; i < eastSlugs.length - 1; i++) has(eastSlugs[i], eastSlugs[i + 1]);
   for (i = 1; i < westSlugs.length; i++) has(westSlugs[0], westSlugs[i]);
   assert.equal(JSON.stringify(cache).toLowerCase().indexOf("handlebar"), -1);
+  var barn = { name: "Mini Barn Market", lat: 33.0217514, lng: -116.9316667 };
+  var mid = L.savedRoadCovering(cache, { lat: 33.0205, lng: -116.92869 }, barn);
+  assert.ok(mid && mid.anchored);
+  assert.ok(mid.meters < 1450 && mid.meters > 1100);
+  assert.ok(mid.coords[0][0] > 33.02);
+  assert.ok(mid.coords.every(function (c) { return c[0] > 33.0195; }));
+  var nearHv = L.savedRoadCovering(cache, { lat: 33.02246, lng: -116.92651 }, barn);
+  assert.ok(nearHv && nearHv.meters < 1100 && nearHv.meters > 800);
+  var east = L.savedRoadCovering(cache, { lat: 33.0247, lng: -116.9165 }, barn);
+  assert.ok(east && east.meters > 2500);
+  assert.ok(east.coords[0][0] > 33.024 && east.coords[0][1] > -116.92);
   var leg = L.cachedLeg(cache,
     { crawlName: "Mini Barn Market" },
     { crawlName: "The Coop Farm Stand" });
