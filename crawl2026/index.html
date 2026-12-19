@@ -107,8 +107,8 @@ if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)document.docum
         </div>
         <p class="cal-year">2026</p>
         <p class="time-ribbon" id="tbd-time">9 AM to 5 PM, both days</p>
-        <p class="crawl-countdown" id="crawl-countdown" aria-live="polite"></p>
-        <p class="plan-route"><a id="plan-route" href="/crawl2026/map">Plan your route</a></p>
+        <p class="crawl-countdown" id="crawl-countdown" aria-live="polite">OPEN NOW</p>
+        <p class="plan-route"><a id="plan-route" href="/crawl2026/map">Start the tour</a></p>
         <p class="plan-route crawl-map-jump"><a href="#christmas-crawl-map">See the Christmas Crawl map</a></p>
         <p class="sr-only" id="tbd-date">Saturday and Sunday, December 19 and 20, 2026</p>
       </div>
@@ -252,18 +252,18 @@ if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)document.docum
   </div>
 </footer>
 <script>
-/* Opens 9 AM Pacific on Dec 19, 2026, and closes 5 PM Pacific the next day.
+/* Opens at midnight Pacific on Dec 19, 2026, and closes 5 PM Pacific the next day.
    December is standard time, so the offset is fixed. */
 (function () {
   var el = document.getElementById("crawl-countdown");
   if (!el) return;
-  var start = new Date("2026-12-19T09:00:00-08:00");
+  var start = new Date("2026-12-19T00:00:00-08:00");
   var end = new Date("2026-12-20T17:00:00-08:00");
   function piece(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
   function tick() {
     var now = new Date();
     if (now >= end) { el.textContent = "This weekend is over."; return; }
-    if (now >= start) { el.textContent = "Open now, until 5 PM Sunday."; return; }
+    if (now >= start) { el.textContent = "OPEN NOW"; return; }
     var ms = start - now;
     var days = Math.floor(ms / 86400000);
     var hours = Math.floor((ms % 86400000) / 3600000);
@@ -297,9 +297,9 @@ if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)document.docum
   }
 })();
 </script>
-<script src="/js/crawl-logic.js?v=20261218l"></script>
+<script src="/js/crawl-logic.js?v=20261219a"></script>
 <script src="/js/crawl-data.js?v=20261218j"></script>
-<script src="/js/crawl.js?v=20261218j"></script>
+<script src="/js/crawl.js?v=20261219a"></script>
 <script src="/js/crawl-install.js"></script>
 </body>
 </html>
