@@ -93,6 +93,135 @@ test("geofence stamps a close, sharp fix and refuses a vague one", function () {
   assert.equal(L.shouldArrive(40, NaN), true);
 });
 
+test("west crawl arrival fires once and Next advances from Indian Iron Farms", function () {
+  var config = JSON.parse(readFileSync(join(root, "data/crawl2026.json"), "utf8"));
+  var stands = JSON.parse(readFileSync(join(root, "data/stands.json"), "utf8")).stands;
+  var west = L.routeForStart(L.matchParticipants(stands, config.participants).matched, config, "west");
+  assert.equal(west.length, 21);
+  assert.equal(west[0].crawlName || west[0].name, "Mini Barn Market");
+  assert.equal(west[1].crawlName || west[1].name, "Little Farm Pets");
+  assert.equal(west[2].crawlName || west[2].name, "Indian Iron Farms");
+  assert.equal(west[3].crawlName || west[3].name, "The Lodge");
+  assert.equal(west[3].lat, 32.998177);
+  assert.equal(west[3].lng, -116.944861);
+
+  var guard = L.createArrivalGuard();
+  var visited = {};
+  var announcements = [];
+  function tick(stand, accuracy) {
+    var next = L.nextOpenStop(west, visited, {});
+    if (!next) return null;
+    var key = L.standKey(next);
+    var d = L.haversine(stand, next);
+    if (guard.shouldAnnounce(key) && d <= L.NAV_ARRIVE_M) {
+      guard.markAnnounced(key);
+      announcements.push(L.displayName(next));
+    }
+    if (guard.shouldStamp(key, d, accuracy == null ? 8 : accuracy)) {
+      guard.markArrived(key);
+      visited[key] = true;
+      return next;
+    }
+    return null;
+  }
+  function hold(stand, n) {
+    var fired = 0;
+    var i;
+    for (i = 0; i < n; i++) if (tick(stand)) fired++;
+    return fired;
+  }
+
+  assert.equal(hold(west[0], 4), 1);
+  assert.equal(L.displayName(L.nextOpenStop(west, visited, {})), "Little Farm Pets");
+
+  assert.equal(hold(west[1], 5), 1);
+  assert.equal(L.displayName(L.nextOpenStop(west, visited, {})), "Indian Iron Farms");
+
+  var iron = { lat: west[2].lat, lng: west[2].lng };
+  assert.equal(hold(iron, 6), 1);
+  assert.equal(tick({ lat: iron.lat + 0.0012, lng: iron.lng }, 8), null);
+  assert.equal(hold(iron, 4), 0);
+  assert.deepEqual(announcements, ["Mini Barn Market", "Little Farm Pets", "Indian Iron Farms"]);
+  assert.equal(L.displayName(L.nextOpenStop(west, visited, {})), "The Lodge");
+  assert.equal(hold(iron, 5), 0);
+  assert.equal(L.displayName(L.nextOpenStop(west, visited, {})), "The Lodge");
+  assert.equal(visited[L.standKey(west[2])], true);
+
+  var manualVisited = {};
+  var first = L.advanceTourStop(west, manualVisited, {});
+  assert.equal(L.displayName(first.left), "Mini Barn Market");
+  assert.equal(L.displayName(first.next), "Little Farm Pets");
+  var second = L.advanceTourStop(west, manualVisited, {});
+  assert.equal(L.displayName(second.next), "Indian Iron Farms");
+  var third = L.advanceTourStop(west, manualVisited, {});
+  assert.equal(L.displayName(third.left), "Indian Iron Farms");
+  assert.equal(L.displayName(third.next), "The Lodge");
+  assert.equal(L.displayName(L.nextOpenStop(west, manualVisited, {})), "The Lodge");
+
+  var guard2 = L.createArrivalGuard();
+  var key = L.standKey(west[2]);
+  assert.equal(guard2.shouldStamp(key, 20, 6), true);
+  assert.equal(guard2.markArrived(key), true);
+  assert.equal(guard2.shouldStamp(key, 20, 6), false);
+  assert.equal(guard2.markArrived(key), false);
+  assert.equal(guard2.shouldAnnounce(key), false);
+});
+
+test("the lodge approach stays straight past the ranger station", function () {
+  var oldPark = {
+    coords: [[32.99906, -116.94164], [32.99839, -116.94153], [32.99706, -116.94337], [32.99682, -116.94432]],
+    steps: [
+      { type: "turn", modifier: "left", lat: 32.999056, lng: -116.941643, name: "" },
+      { type: "arrive", modifier: "left", lat: 32.99682, lng: -116.94432 }
+    ]
+  };
+  var straight = {
+    coords: [[32.999056, -116.941643], [32.99890, -116.94315], [32.998754, -116.944532], [32.998177, -116.944861]],
+    steps: [
+      { type: "turn", modifier: "slight right", name: "Dos Picos Park Road", lat: 32.999756, lng: -116.928308 },
+      { type: "arrive", modifier: "left", lat: 32.998754, lng: -116.944532 }
+    ]
+  };
+  assert.equal(L.turnsAtRanger(oldPark), true);
+  assert.equal(L.arrivesPastRanger(oldPark), false);
+  assert.equal(L.turnsAtRanger(straight), false);
+  assert.equal(L.arrivesPastRanger(straight), true);
+  assert.equal(L.lodgePin().lat, 32.998177);
+  assert.equal(L.lodgePin().lng, -116.944861);
+  assert.match(L.lodgeStraightLine(), /straight past the ranger station/);
+  var inboundBanner = L.navBanner(
+    { stepIndex: 0, distanceToManeuver: 400, distanceToEnd: 5000 },
+    {
+      lodgeStraight: true,
+      standName: "Next",
+      steps: [
+        { type: "depart", modifier: "right", name: "Air Mail Lane", distance: 293, startM: 0, endM: 293 },
+        { type: "turn", modifier: "left", name: "Route 67", distance: 1682, startM: 293, endM: 1975, lat: 33.01099, lng: -116.93142 },
+        { type: "arrive", modifier: "left", name: "Dos Picos Park Road", distance: 0, startM: 5202, endM: 5202 }
+      ]
+    }
+  );
+  assert.equal(inboundBanner.street, "Turn left onto Route 67");
+  var rangerBanner = L.navBanner(
+    { stepIndex: 0, distanceToManeuver: 200, distanceToEnd: 4000 },
+    {
+      lodgeStraight: true,
+      standName: "Next",
+      steps: [
+        { type: "depart", modifier: "straight", name: "Dos Picos Park Road", distance: 200, startM: 0, endM: 200 },
+        { type: "turn", modifier: "left", name: "", distance: 76, startM: 200, endM: 276, lat: 32.999056, lng: -116.941643 },
+        { type: "arrive", modifier: "left", name: "", distance: 0, startM: 276, endM: 276 }
+      ]
+    }
+  );
+  assert.equal(rangerBanner.street, "Continue straight past the ranger station");
+  var cache = JSON.parse(readFileSync(join(root, "data/crawl-routes.json"), "utf8"));
+  var inbound = cache.routes["indian-iron-farms|the-lodge"];
+  assert.ok(inbound);
+  var last = inbound.coords[inbound.coords.length - 1];
+  assert.ok(L.haversine({ lat: last[0], lng: last[1] }, L.lodgePin()) < 120);
+});
+
 test("distance and time read in plain units", function () {
   assert.equal(L.formatMiles(1609.344), "1.0 mi");
   assert.equal(L.formatMiles(10), "50 ft");
@@ -182,8 +311,8 @@ test("the crawl lineup matches stands we already have an address for", function 
   assert.equal(mag.name, "Magnolia Ln Market");
   var lodge = found.matched.filter(function (s) { return s.crawlName === "The Lodge"; })[0];
   assert.equal(lodge.address, "17753 Dos Picos Park Rd, Ramona, CA 92065");
-  assert.equal(lodge.lat, 32.996741);
-  assert.equal(lodge.lng, -116.945589);
+  assert.equal(lodge.lat, 32.998177);
+  assert.equal(lodge.lng, -116.944861);
   assert.equal(lodge.hours, "Saturday and Sunday, December 19 and 20, 9 AM to 5 PM");
   assert.equal(lodge.sells, "Farm stand");
   assert.equal(lodge.logo, undefined);
@@ -200,8 +329,8 @@ test("the crawl lineup matches stands we already have an address for", function 
     }],
     config.participants
   ).matched.filter(function (s) { return s.crawlName === "The Lodge"; })[0];
-  assert.equal(feedLodge.lat, 32.996741);
-  assert.equal(feedLodge.lng, -116.945589);
+  assert.equal(feedLodge.lat, 32.998177);
+  assert.equal(feedLodge.lng, -116.944861);
   assert.equal(feedLodge.address, "17753 Dos Picos Park Rd, Ramona, CA 92065");
   assert.equal(feedLodge.hours, "Saturday and Sunday, December 19 and 20, 9 AM to 5 PM");
   assert.equal(feedLodge.sells, "Farm stand");
@@ -271,7 +400,7 @@ test("the crawl lineup matches stands we already have an address for", function 
   var shared = L.matchParticipants(
     [{ name: "Mini Barn Market", lat: 33.02, lng: -116.93, address: "barn road", instagram: "https://www.instagram.com/minibarnmarket/" }],
     [
-      { name: "The Lodge", instagram: "minibarnmarket", lat: 32.996741, lng: -116.945589, address: "17753 Dos Picos Park Rd, Ramona, CA 92065", sells: "Farm stand" },
+      { name: "The Lodge", instagram: "minibarnmarket", lat: 32.998177, lng: -116.944861, address: "17753 Dos Picos Park Rd, Ramona, CA 92065", sells: "Farm stand" },
       { name: "Mini Barn Market", instagram: "minibarnmarket" }
     ]
   );

@@ -15,8 +15,8 @@
     "address": "17753 Dos Picos Park Rd, Ramona, CA 92065",
     "phone": "(760) 440-8881",
     "website": "https://thelodgefarmstand.com",
-    "lat": 32.996741,
-    "lng": -116.945589,
+    "lat": 32.998177,
+    "lng": -116.944861,
     "hours": "Dec 19–20, 9 AM – 5 PM"
   },
   {

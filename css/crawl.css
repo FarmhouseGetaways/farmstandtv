@@ -965,7 +965,7 @@
   .road.lit .bulb { transition: opacity .45s ease, box-shadow .45s ease; }
   .road.lit li:nth-child(2) .bulb { transition-delay: .28s; }
   .road.lit li:nth-child(3) .bulb { transition-delay: .55s; }
-  .tour-go { animation: ribbon-glow 2.8s ease-in-out infinite; }
+  .tour-go, #plan-route { animation: ribbon-glow 2.8s ease-in-out infinite; }
 }
 @media (prefers-reduced-motion: reduce) {
   .road::before { transform: none; }
@@ -1226,6 +1226,25 @@ body.crawl-tour.tour-can-start .loc-paused {
   font-size: 1.05rem;
   text-decoration: none;
 }
+#plan-route {
+  display: block;
+  width: min(28rem, 100%);
+  max-width: 28rem;
+  margin: 0 auto;
+  min-height: 64px;
+  padding: 1.15rem 1.3rem;
+  text-align: center;
+  text-decoration: none;
+  font-weight: 700;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  font-size: 1.2rem;
+  color: #1A1408;
+  background: #E4C56A;
+  border-radius: 999px;
+  box-shadow: 0 0 0 5px rgba(228, 197, 106, .28), 0 14px 30px rgba(0, 0, 0, .28);
+}
+#plan-route:hover { background: #fff; color: #1A1408; }
 .crawl-map-jump { margin-top: .55rem; }
 .crawl-map-jump a {
   background: transparent;
@@ -1886,6 +1905,15 @@ body.crawl .install-tip { padding-top: calc(.65rem + env(safe-area-inset-top)); 
   .tour-go {
     border-radius: 12px;
     letter-spacing: .12em;
+  }
+  #plan-route {
+    width: 100%;
+    max-width: none;
+    border-radius: 12px;
+    letter-spacing: .12em;
+    font-size: 1.22rem;
+    min-height: 68px;
+    padding: 1.2rem 1.15rem;
   }
 }
 

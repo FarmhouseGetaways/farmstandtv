@@ -40,9 +40,23 @@ async function loadStands() {
   return local.stands || [];
 }
 
+function dropViaArrivals(parsed) {
+  const steps = (parsed && parsed.steps) || [];
+  parsed.steps = steps.filter(function (step, i) {
+    if (step && step.type === "arrive" && i < steps.length - 1) return false;
+    if (step && step.type === "depart" && i > 0) return false;
+    return true;
+  });
+  return parsed;
+}
+
 async function fetchLeg(from, to) {
-  const path = from.lng.toFixed(5) + "," + from.lat.toFixed(5) + ";" +
-    to.lng.toFixed(5) + "," + to.lat.toFixed(5);
+  const lodge = L.isLodgeStop && L.isLodgeStop(to);
+  const via = lodge && L.lodgeApproach ? L.lodgeApproach() : null;
+  const points = via ? [from, via, to] : [from, to];
+  const path = points.map(function (p) {
+    return p.lng.toFixed(5) + "," + p.lat.toFixed(5);
+  }).join(";");
   const q = "?overview=full&geometries=geojson&steps=true";
   let last = "no route";
   for (const base of [DEMO, FOSSGIS]) {
@@ -51,7 +65,12 @@ async function fetchLeg(from, to) {
       if (!res.ok) { last = String(res.status); continue; }
       const data = await res.json();
       if (!data.routes || !data.routes[0]) { last = "empty"; continue; }
-      return L.parseOsrmRoute(data.routes[0], to.crawlName || to.name);
+      const parsed = dropViaArrivals(L.parseOsrmRoute(data.routes[0], to.crawlName || to.name));
+      if (lodge && L.turnsAtRanger && L.turnsAtRanger(parsed)) {
+        last = "ranger turn";
+        continue;
+      }
+      return parsed;
     } catch (e) { last = e.message || "fail"; }
   }
   throw new Error(pairKey(from, to) + " " + last);
