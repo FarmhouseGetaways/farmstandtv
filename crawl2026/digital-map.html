@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Google tag (gtag.js) -->
+<script src="/js/attribution.js"></script>
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-Q1BMT5J9KE"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'G-Q1BMT5J9KE');
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Christmas Crawl Digital Map (Dec 19–20, 2026) — Farmstand.TV</title>
+<meta name="description" content="Interactive digital map of all 21 participating farm stands for the Ramona Christmas Crawl on December 19 & 20, 2026, with full addresses, phone numbers, and directions.">
+<link rel="canonical" href="https://farmstand.tv/crawl2026/digital-map">
+<meta property="og:title" content="The Ramona Farmstand Map | Farmstand.TV">
+<meta property="og:description" content="{{STAND_COUNT}} farm stands in and around Ramona, on one map. Drive it in Google Maps, fly it in Google Earth, or print the illustrated version for the glovebox.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://farmstandtv.com/images/ramona-farmstand-map.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:description" content="{{STAND_COUNT}} farm stands in and around Ramona, on one map. Drive it in Google Maps, fly it in Google Earth, or print the illustrated version for the glovebox.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Karla:ital,wght@0,400;0,500;0,700;1,400&display=swap" rel="stylesheet">
+<link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+<meta name="theme-color" content="#0B0D0A">
+<script>
+// Arms the scroll reveal. Runs only if JS is alive, so any failure below
+// leaves every section plainly visible rather than blank.
+if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElement.className+=' js';
+</script>
+<link rel="stylesheet" href="/css/site.css?v=20261214b">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "name": "The Ramona Farmstand Map",
+  "url": "https://farmstandtv.com/maps",
+  "description": "{{STAND_COUNT}} farm stands in and around Ramona, on one map."
+}
+</script>
+<script src="/js/scroll-progress.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="masthead">
+  <div class="wrap masthead-inner">
+    <a class="wordmark" href="/"><img src="/images/logo.png" width="1024" height="1024" alt="Farmstand.TV"></a>
+    <nav class="nav" aria-label="Main">
+      <a href="/maps" >The Map</a>
+      <a href="/crawl2026" aria-current="page">Xmas Crawl</a>
+      <a href="/tours">Watch</a>
+      <a href="/submit">Add a Stand</a>
+      <a href="/about">About</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+  <section class="band-tight chan" data-ch="01" style="padding-top:clamp(3rem,7vw,5rem);">
+    <div class="wrap centered">
+      <span class="kicker">December 19 &amp; 20, 2026 &middot; 9 AM to 5 PM &middot; 21 crawl stands</span>
+      <h1 class="mega" style="max-width:16ch;margin-inline:auto;">Christmas Crawl Digital Map</h1>
+      <p class="lede">All 21 participating Ramona Christmas Crawl farm stands with full addresses, phone numbers, and directions. Tap any pin or listing below.</p>
+      <div class="btn-row" style="justify-content:center;margin-top:1.4rem;gap:.75rem;flex-wrap:wrap;">
+        <a class="btn btn-go" href="/crawl2026/map">Plan your route</a>
+        <a class="btn btn-line" href="/crawl2026/#christmas-crawl-map">Illustrated map</a>
+        <a class="btn btn-line" href="/downloads/Christmas-Crawl-Map.pdf" target="_blank" rel="noopener">Printable PDF</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="band-tight">
+    <div class="wrap">
+      <div class="fscontrols">
+        <div id="fsstyles" class="fsstyles"></div>
+        <div class="fschips">
+          <button id="fslabels" class="fschip fschip-alt" hidden>Show all names</button>
+          <button id="fslandmarks" class="fschip fschip-alt" hidden>+ Landmarks</button>
+        </div>
+        <div style="flex:1 1 220px;max-width:320px;margin-left:auto;">
+          <input id="fssearch" type="search" placeholder="Filter crawl stands..." aria-label="Filter crawl stands"
+                 style="width:100%;padding:.55rem .85rem;border-radius:999px;border:1px solid rgba(40,56,30,.22);font:inherit;background:#fff;color:#1e2b16;">
+        </div>
+      </div>
+      <div class="fsmap-wrap"><div id="fsmap"></div></div>
+      <p id="fscount" class="fscount"></p>
+      <ul id="fslist" class="fslist"></ul>
+    </div>
+  </section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <img class="foot-logo" src="/images/logo.png" width="1024" height="1024" alt="Farmstand.TV">
+        <p style="margin:0 0 .7rem;">A show about the farm stands of Southern California. Made in Ramona by Farmhouse Getaways.</p>
+        <p style="margin:0;"><a href="mailto:farmstandtv@gmail.com">farmstandtv@gmail.com</a></p>
+      </div>
+      <div>
+        <h2>The map</h2>
+        <ul>
+          <li><a href="/maps">The Ramona Farmstand Map</a></li>
+          <li><a href="/crawl2026">Xmas Crawl</a></li>
+          <li><a href="/downloads/Ramona-Farmstand-Map.pdf">Printable version</a></li>
+          <li><a href="/submit">Add a stand</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>Elsewhere</h2>
+        <ul>
+          <li><a href="https://www.youtube.com/@FarmstandTV" target="_blank" rel="noopener">YouTube</a></li>
+          <li><a href="https://www.minibarnmarket.com/" target="_blank" rel="noopener">Mini Barn Market</a></li>
+          <li><a href="https://farmhousegetaways.com/" target="_blank" rel="noopener">Farmhouse Getaways</a></li>
+          <li><a href="https://www.instagram.com/minibarnmarket/" target="_blank" rel="noopener">Instagram</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="foot-fine">
+      <span>&copy; 2026 Farmstand.TV</span>
+      <span>Ramona, California</span>
+    </div>
+  </div>
+</footer>
+
+<script src="/js/scroll-progress.js" defer></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="/js/crawl-digital-map.js?v=20261218"></script>
+</body>
+</html>

@@ -80,6 +80,16 @@
 # While showStands is false it redirects to /crawl2026. The private preview
 # path above is separate and still opens the tour.
 [[redirects]]
+  from = "/crawl2026/digital-map"
+  to = "/crawl2026/digital-map.html"
+  status = 200
+
+[[redirects]]
+  from = "/crawl2026/digital-map/"
+  to = "/crawl2026/digital-map.html"
+  status = 200
+
+[[redirects]]
   from = "/crawl2026/map"
   to = "/crawl2026/map.html"
   status = 200
