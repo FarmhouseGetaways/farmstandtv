@@ -118,15 +118,17 @@ test("the crawl lineup matches stands we already have an address for", function 
   assert.equal(config.firstStop, "mini-barn-market");
   assert.equal(config.showStands, false);
   assert.equal(config.revealAt, "2026-12-18T07:00:00-08:00");
-  assert.equal(config.tourOpensAt, "2026-12-19T09:00:00-08:00");
+  assert.equal(config.tourOpensAt, "2026-12-19T00:00:00-08:00");
   var beforeReveal = Date.parse("2026-12-18T06:59:00-08:00");
   var atReveal = Date.parse("2026-12-18T07:00:00-08:00");
-  var beforeTour = Date.parse("2026-12-19T08:59:00-08:00");
-  var atTour = Date.parse("2026-12-19T09:00:00-08:00");
+  var beforeTour = Date.parse("2026-12-18T23:59:00-08:00");
+  var atTour = Date.parse("2026-12-19T00:00:00-08:00");
+  var morningTour = Date.parse("2026-12-19T08:07:00-08:00");
   assert.equal(L.standsRevealed(config, beforeReveal), false);
   assert.equal(L.standsRevealed(config, atReveal), true);
   assert.equal(L.tourUnlocked(config, beforeTour), false);
   assert.equal(L.tourUnlocked(config, atTour), true);
+  assert.equal(L.tourUnlocked(config, morningTour), true);
   assert.equal(L.standsRevealed({ showStands: true, revealAt: config.revealAt }, beforeReveal), true);
   assert.equal(L.gateOpen("nope", atTour), false);
   assert.equal(L.standCountLine(config.participants.length),

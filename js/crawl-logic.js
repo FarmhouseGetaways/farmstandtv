@@ -519,7 +519,7 @@
 
   /* revealAt and tourOpensAt are ISO times with the Pacific offset.
      December is standard time, so the offset is -08:00. The tour opens
-     at 9:00 AM PT on Saturday. Comparing instants is the clock check.
+     at midnight PT on Saturday. Comparing instants is the clock check.
      A missing or unreadable time stays shut. Public copy names the
      Friday list by the day only. */
   function gateOpen(iso, now) {
