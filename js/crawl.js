@@ -108,6 +108,23 @@
         renderLineup(pack);
       });
     }
+    if (list && !list.getAttribute("data-stamp-bound")) {
+      list.setAttribute("data-stamp-bound", "1");
+      list.addEventListener("click", function (e) {
+        var btn = e.target.closest ? e.target.closest("[data-stamp]") : null;
+        if (!btn) return;
+        var key = btn.getAttribute("data-stamp");
+        var saved = readTour() || {};
+        var on = !(saved.visited || []).some(function (k) { return String(k) === key; });
+        var next = CrawlLogic.toggleSavedVisit(saved, key, on);
+        writeTour({
+          visited: next.visited,
+          visitOrder: next.visitOrder,
+          skipped: next.skipped
+        });
+        renderLineup(pack);
+      });
+    }
 
     var lede = document.getElementById("crawl-lede");
     if (lede && !lede.getAttribute("data-set")) {
@@ -122,10 +139,17 @@
 
     function card(s, i, unmatched) {
       var name = unmatched ? (s.name || String(s)) : (s.crawlName || s.name);
-      var bits = ['<li class="crawl-card' + (unmatched ? " crawl-unmatched" : "") + '">',
-        '<span class="crawl-num">' + (i + 1) + "</span>",
+      var key = unmatched ? "" : CrawlLogic.standKey(s);
+      var stamped = !!(key && resumed.visited[key]);
+      var bits = ['<li class="crawl-card' + (unmatched ? " crawl-unmatched" : "") + (stamped ? " is-stamped" : "") + '">',
+        '<span class="crawl-num">' + (stamped ? "\u2713" : (i + 1)) + "</span>",
         "<h3>" + esc(name) +
           (!unmatched && CrawlLogic.isFirstStop(s, pack.firstStop) ? ' <span class="hq-chip">Crawl HQ</span>' : "") + "</h3>"];
+      if (!unmatched) {
+        bits.push('<button type="button" class="crawl-stamp' + (stamped ? " is-on" : "") +
+          '" data-stamp="' + esc(key) + '" aria-pressed="' + (stamped ? "true" : "false") + '">' +
+          (stamped ? "Stamped" : "Stamp") + "</button>");
+      }
       if (!unmatched && s.hours) bits.push('<p class="crawl-hours">' + esc(s.hours) + "</p>");
       if (!unmatched && s.address) bits.push('<p class="crawl-addr">' + esc(s.address) + "</p>");
       if (!unmatched && s.sells) bits.push('<p class="crawl-sells">' + esc(s.sells) + "</p>");

@@ -1512,18 +1512,54 @@ html.is-reordering #tour-order {
 .ord-stamp {
   flex: none;
   align-self: center;
+  min-width: 4.6rem;
+  min-height: 44px;
+  font: inherit;
   font-size: .92rem;
   font-weight: 700;
   letter-spacing: 0;
   text-transform: none;
-  color: #fff;
-  background: #1B6B32;
-  padding: .4rem .65rem;
+  color: #7E1E2E;
+  background: #fff;
+  border: 2px solid #7E1E2E;
+  padding: .4rem .7rem;
   border-radius: 999px;
   line-height: 1;
+  cursor: pointer;
 }
-.ord-stamp::before {
+.ord-stamp.is-on {
+  color: #fff;
+  background: #1B6B32;
+  border-color: #1B6B32;
+}
+.ord-stamp.is-on::before {
   content: "\2713  ";
+}
+.tour-stamp {
+  width: 100%;
+  min-height: 48px;
+}
+.crawl-stamp {
+  margin: .7rem 0 0;
+  min-height: 44px;
+  min-width: 6.5rem;
+  padding: .45rem .9rem;
+  border: 2px solid #7E1E2E;
+  border-radius: 999px;
+  background: #fff;
+  color: #7E1E2E;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.crawl-stamp.is-on {
+  background: #1B6B32;
+  border-color: #1B6B32;
+  color: #fff;
+}
+.crawl-card.is-stamped {
+  background: #E5F3E4;
+  border-color: #1B6B32;
 }
 .tour-order.is-picking li:not(.is-visited) { cursor: pointer; }
 
