@@ -436,11 +436,47 @@
     return (meters * 1.35) / 10;
   }
 
-  function shouldArrive(distanceMeters, accuracyMeters) {
+  function isLittleFarmPets(stand) {
+    if (!stand) return false;
+    var slug = slugify(stand.crawlName || stand.stampName || stand.name || "");
+    return slug === "little-farm-pets";
+  }
+
+  /* This west-side stop sits on a 2-acre lot, and a second geocode of
+     the same address is already 84 m from the house pin. 90 m is tight
+     once a driver parks inside the gate, so this stop uses 150 m. */
+  var LITTLE_FARM_PETS_ARRIVE_METERS = 150;
+
+  function arriveMeters(stand) {
+    return isLittleFarmPets(stand) ? LITTLE_FARM_PETS_ARRIVE_METERS : ARRIVE_METERS;
+  }
+
+  function shouldArrive(distanceMeters, accuracyMeters, limitMeters) {
     if (distanceMeters == null || !isFinite(distanceMeters)) return false;
-    if (distanceMeters > ARRIVE_METERS) return false;
+    var limit = limitMeters == null || !isFinite(limitMeters) ? ARRIVE_METERS : limitMeters;
+    if (distanceMeters > limit) return false;
     if (accuracyMeters != null && isFinite(accuracyMeters) && accuracyMeters >= ACCURACY_CUTOFF) return false;
     return true;
+  }
+
+  /* Toggle one stand on the saved passport. Checking a skipped stop
+     also clears the skip so the stamp is what the recap counts. */
+  function toggleSavedVisit(saved, key, on) {
+    var id = String(key == null ? "" : key);
+    var visited = ((saved && saved.visited) || []).slice();
+    var visitOrder = ((saved && saved.visitOrder) || []).slice();
+    var skipped = ((saved && saved.skipped) || []).slice();
+    var i = visited.indexOf(id);
+    if (!id) return { visited: visited, visitOrder: visitOrder, skipped: skipped };
+    if (on) {
+      if (i < 0) visited.push(id);
+      if (visitOrder.indexOf(id) < 0) visitOrder.push(id);
+      skipped = skipped.filter(function (k) { return k !== id; });
+    } else {
+      if (i >= 0) visited.splice(i, 1);
+      visitOrder = visitOrder.filter(function (k) { return k !== id; });
+    }
+    return { visited: visited, visitOrder: visitOrder, skipped: skipped };
   }
 
   function safeUrl(v) {
@@ -1223,12 +1259,17 @@
         announced[key] = 1;
         return true;
       },
-      shouldStamp: function (key, distanceMeters, accuracyMeters) {
+      shouldStamp: function (key, distanceMeters, accuracyMeters, limitMeters) {
         if (!key || arrived[key]) return false;
-        return shouldArrive(distanceMeters, accuracyMeters);
+        return shouldArrive(distanceMeters, accuracyMeters, limitMeters);
       },
       shouldAnnounce: function (key) {
         return !!(key && !announced[key] && !arrived[key]);
+      },
+      unmarkArrived: function (key) {
+        if (!key) return;
+        delete arrived[key];
+        delete announced[key];
       },
       reset: function () {
         arrived = {};
@@ -2520,7 +2561,11 @@
 
   return {
     ARRIVE_METERS: ARRIVE_METERS,
+    LITTLE_FARM_PETS_ARRIVE_METERS: LITTLE_FARM_PETS_ARRIVE_METERS,
     ACCURACY_CUTOFF: ACCURACY_CUTOFF,
+    isLittleFarmPets: isLittleFarmPets,
+    arriveMeters: arriveMeters,
+    toggleSavedVisit: toggleSavedVisit,
     norm: norm,
     slugify: slugify,
     standKey: standKey,

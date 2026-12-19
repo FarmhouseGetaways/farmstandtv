@@ -2171,7 +2171,13 @@
     var key = keyOf(next);
     if (state.visited[key] || (arrival && arrival.arrived(key))) return;
     var d = CrawlLogic.haversine(state.user, next);
-    if (arrival ? arrival.shouldStamp(key, d, state.user.accuracy) : CrawlLogic.shouldArrive(d, state.user.accuracy)) stamp(next);
+    if (state.holdUnstamp && state.holdUnstamp[key]) {
+      if (d > (CrawlLogic.arriveMeters ? CrawlLogic.arriveMeters(next) : CrawlLogic.ARRIVE_METERS)) {
+        delete state.holdUnstamp[key];
+      } else return;
+    }
+    var limit = CrawlLogic.arriveMeters ? CrawlLogic.arriveMeters(next) : CrawlLogic.ARRIVE_METERS;
+    if (arrival ? arrival.shouldStamp(key, d, state.user.accuracy, limit) : CrawlLogic.shouldArrive(d, state.user.accuracy, limit)) stamp(next);
   }
 
   function stamp(stand) {
@@ -2217,6 +2223,71 @@
       fittedKey = "";
       focusFirstPin();
     }
+  }
+
+  function standByKey(key) {
+    var i;
+    for (i = 0; i < state.stands.length; i++) {
+      if (keyOf(state.stands[i]) === key) return state.stands[i];
+    }
+    return null;
+  }
+
+  function markPassportStamp(stand, opts) {
+    opts = opts || {};
+    if (!stand) return;
+    var key = keyOf(stand);
+    if (state.skipped[key]) delete state.skipped[key];
+    if (state.holdUnstamp) delete state.holdUnstamp[key];
+    var next = nextStop();
+    var isCurrent = !!(next && keyOf(next) === key);
+    if (isCurrent && !opts.quiet) {
+      stamp(stand);
+      return;
+    }
+    if (state.visited[key]) return;
+    state.visited[key] = true;
+    if (state.visitOrder.indexOf(key) < 0) state.visitOrder.push(key);
+    if (arrival) arrival.markArrived(key);
+    if (state.lastSkipped && state.lastSkipped.key === key) state.lastSkipped = null;
+    save();
+    setStatus("Stamped " + shown(stand) + ".");
+    render();
+    refreshRoute();
+    if (complete()) finishTour();
+    else if (state.navOn && state.active && isCurrent) loadLeg("start");
+  }
+
+  function unstampStand(stand) {
+    if (!stand) return;
+    var key = keyOf(stand);
+    if (!state.visited[key]) return;
+    var wasDone = !!(state.ended || complete());
+    delete state.visited[key];
+    state.visitOrder = (state.visitOrder || []).filter(function (k) { return k !== key; });
+    if (arrival && arrival.unmarkArrived) arrival.unmarkArrived(key);
+    state.holdUnstamp = state.holdUnstamp || {};
+    if (state.user && CrawlLogic.located(stand) && CrawlLogic.located(state.user)) {
+      var d = CrawlLogic.haversine(state.user, stand);
+      var limit = CrawlLogic.arriveMeters ? CrawlLogic.arriveMeters(stand) : CrawlLogic.ARRIVE_METERS;
+      if (d <= limit) state.holdUnstamp[key] = true;
+    }
+    if (wasDone) {
+      state.ended = false;
+      state.endedAt = 0;
+    }
+    if (state.celebrating) closeCelebrate();
+    save();
+    setStatus(shown(stand) + " is not stamped.");
+    render();
+    refreshRoute();
+  }
+
+  function togglePassportStamp(key) {
+    var stand = standByKey(key);
+    if (!stand) return;
+    if (isVis(stand)) unstampStand(stand);
+    else markPassportStamp(stand);
   }
 
   function stampNode() {
@@ -2947,6 +3018,8 @@
     /* In-app directions, not Apple or Google Maps. The Maps handoff
        stays on the “unavailable” line only. */
     show(el.nav, !!(state.active && next && !state.navOn));
+    show(el.stamp, !!(next && !summary));
+    if (el.stamp) el.stamp.textContent = "Stamp this stop";
     show(el.skip, !!(state.active && next));
     show(el.note, false);
     if (!state.active && next && next.sells && el.note) {
@@ -2976,6 +3049,11 @@
     var endTourBtn = document.getElementById("btn-end-tour");
     show(endTourBtn, !summary && (state.active || state.welcomed));
     if (el.orderBtn) show(el.orderBtn, !done && unvisited().length > 1);
+    var stopsBtn = document.getElementById("btn-stops");
+    if (stopsBtn) {
+      show(stopsBtn, !summary && !choosingOrder() && state.stands.length > 0);
+      stopsBtn.textContent = state.orderOpen ? "Hide stops" : "Stamp stops";
+    }
     var fresh = document.getElementById("btn-fresh");
     var back = document.getElementById("btn-back");
     var skippedLeft = skipCount();
@@ -3016,15 +3094,17 @@
         var cls = (vis ? "is-visited" : "") + (isNext ? " is-next" : "");
         var skipped = isSkipped(s);
         var label = shown(s) + (vis
-          ? ". Visited."
+          ? ". Stamped."
           : skipped
             ? ". Skipped."
             : ". Drag the handle to move it. Alt and the arrow keys move it.");
-        var side = vis
-          ? '<span class="ord-stamp">Visited</span>'
-          : skipped
+        var side = '<button type="button" class="ord-stamp' + (vis ? " is-on" : "") +
+          '" data-stamp="' + esc(key) + '" aria-pressed="' + (vis ? "true" : "false") +
+          '" aria-label="' + (vis ? "Remove stamp from " : "Stamp ") + esc(shown(s)) + '">' +
+          (vis ? "Stamped" : "Stamp") + "</button>" +
+          (skipped && !vis
             ? '<button type="button" class="undo-skip" data-key="' + esc(key) + '">Undo skip</button>'
-            : "";
+            : "");
         var handle = (vis || skipped)
           ? ""
           : '<button type="button" class="drag-handle" aria-label="Drag to move"></button>';
@@ -3274,6 +3354,8 @@
         openMapPicker(stand);
         return;
       }
+      var stampBtn = closest("[data-stamp]");
+      if (stampBtn) { e.preventDefault(); togglePassportStamp(stampBtn.getAttribute("data-stamp")); return; }
       var undo = closest(".undo-skip");
       if (undo) { e.preventDefault(); undoSkip(undo.getAttribute("data-key")); return; }
       var reset = closest("[data-reset]");
@@ -3329,6 +3411,18 @@
       recenter.classList.add("is-off");
       followDriver();
     });
+    if (el.stamp) el.stamp.addEventListener("click", function () {
+      var next = nextStop();
+      if (next) markPassportStamp(next);
+    });
+    var stopsBtn = document.getElementById("btn-stops");
+    if (stopsBtn) stopsBtn.addEventListener("click", function () {
+      state.orderOpen = !state.orderOpen;
+      render();
+      if (state.orderOpen && el.order) {
+        try { el.order.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" }); } catch (e) {}
+      }
+    });
     if (el.skip) el.skip.addEventListener("click", skipStop);
     var skipUndo = document.getElementById("skip-undo");
     if (skipUndo) skipUndo.addEventListener("click", function () {
@@ -3339,7 +3433,7 @@
     var hereBtn = document.getElementById("here-btn");
     if (hereBtn) hereBtn.addEventListener("click", function () {
       var next = nextStop();
-      if (next) stamp(next);
+      if (next) markPassportStamp(next);
     });
     if (el.orderBtn) el.orderBtn.addEventListener("click", function () {
       state.orderOpen = !state.orderOpen;

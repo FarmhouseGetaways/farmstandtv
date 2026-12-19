@@ -91,6 +91,38 @@ test("geofence stamps a close, sharp fix and refuses a vague one", function () {
   assert.equal(L.shouldArrive(40, 100), false);
   assert.equal(L.shouldArrive(40, null), true);
   assert.equal(L.shouldArrive(40, NaN), true);
+  assert.equal(L.isLittleFarmPets({ name: "Little Farm Pets" }), true);
+  assert.equal(L.arriveMeters({ name: "Little Farm Pets" }), 150);
+  assert.equal(L.arriveMeters({ name: "Mini Barn Market" }), L.ARRIVE_METERS);
+  assert.equal(L.shouldArrive(120, 20), false);
+  assert.equal(L.shouldArrive(120, 20, L.arriveMeters({ name: "Little Farm Pets" })), true);
+  assert.equal(L.shouldArrive(150.1, 20, 150), false);
+});
+
+test("a manual passport stamp can be toggled and does not stick after unstamp", function () {
+  var saved = L.toggleSavedVisit({ visited: [], visitOrder: [], skipped: ["name:little farm pets"] }, "name:little farm pets", true);
+  assert.deepEqual(saved.visited, ["name:little farm pets"]);
+  assert.deepEqual(saved.visitOrder, ["name:little farm pets"]);
+  assert.deepEqual(saved.skipped, []);
+  var cleared = L.toggleSavedVisit(saved, "name:little farm pets", false);
+  assert.deepEqual(cleared.visited, []);
+  assert.deepEqual(cleared.visitOrder, []);
+  var guard = L.createArrivalGuard();
+  assert.equal(guard.markArrived("name:little farm pets"), true);
+  assert.equal(guard.shouldStamp("name:little farm pets", 20, 8, 150), false);
+  guard.unmarkArrived("name:little farm pets");
+  assert.equal(guard.arrived("name:little farm pets"), false);
+  assert.equal(guard.shouldStamp("name:little farm pets", 20, 8, 150), true);
+  var tour = readFileSync(join(root, "js/crawl-tour.js"), "utf8");
+  var map = readFileSync(join(root, "crawl2026/map.html"), "utf8");
+  var landing = readFileSync(join(root, "js/crawl.js"), "utf8");
+  assert.match(map, /Stamp this stop/);
+  assert.match(map, /id="btn-stops"/);
+  assert.match(map, /id="leg-stamp"/);
+  assert.match(tour, /togglePassportStamp/);
+  assert.match(tour, /data-stamp/);
+  assert.match(landing, /toggleSavedVisit/);
+  assert.equal(readFileSync(join(root, "crawl-sw.js"), "utf8").indexOf('xmas-crawl-14') >= 0, true);
 });
 
 test("west crawl arrival fires once and Next advances from Indian Iron Farms", function () {
