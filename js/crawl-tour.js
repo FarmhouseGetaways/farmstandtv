@@ -55,6 +55,8 @@
 
   var tourAllowed = false;
   var geo = CrawlLogic.createGeoKeeper();
+  var arrival = CrawlLogic.createArrivalGuard ? CrawlLogic.createArrivalGuard() : null;
+  var celebrateClosedOnce = false;
   var watchGen = 0;
   var retryTimer = null;
   var watchDogTimer = null;
@@ -1262,9 +1264,12 @@
   function showAvoidNote() {
     var avoid = document.getElementById("nav-avoid");
     if (!avoid) return;
-    var show = CrawlLogic.isMiniBarnStop(nextStop());
-    avoid.textContent = show ? CrawlLogic.avoidHandlebarLine() : "";
-    avoid.hidden = !show;
+    var next = nextStop();
+    var line = "";
+    if (CrawlLogic.isMiniBarnStop(next)) line = CrawlLogic.avoidHandlebarLine();
+    else if (CrawlLogic.isLodgeStop && CrawlLogic.isLodgeStop(next)) line = CrawlLogic.lodgeStraightLine();
+    avoid.textContent = line;
+    avoid.hidden = !line;
   }
 
   function renderNav() {
@@ -1406,13 +1411,29 @@
       return;
     }
     var prompts = CrawlLogic.duePrompts(state.navProgress, state.nav, state.navSpoken);
-    if (prompts.length) speak(prompts[0].text);
+    if (!prompts.length) return;
+    if (prompts[0].id === "arrive") {
+      var arriveKey = nextStop() ? keyOf(nextStop()) : "";
+      if (arrival && !arrival.shouldAnnounce(arriveKey)) return;
+      if (arrival) arrival.markAnnounced(arriveKey);
+    }
+    speak(prompts[0].text);
   }
 
   function approachPoints(next) {
-    if (!CrawlLogic.isMiniBarnStop(next)) return [state.user, next];
-    var gate = CrawlLogic.whirlwindApproach();
-    return [state.user, gate, next];
+    if (CrawlLogic.isMiniBarnStop(next)) {
+      return [state.user, CrawlLogic.whirlwindApproach(), next];
+    }
+    if (CrawlLogic.isLodgeStop && CrawlLogic.isLodgeStop(next) && CrawlLogic.lodgeApproach) {
+      return [state.user, CrawlLogic.lodgeApproach(), next];
+    }
+    return [state.user, next];
+  }
+
+  function lodgeRouteOk(route, next) {
+    if (!CrawlLogic.isLodgeStop || !CrawlLogic.isLodgeStop(next)) return true;
+    if (CrawlLogic.arrivesPastRanger) return CrawlLogic.arrivesPastRanger(route);
+    return !(CrawlLogic.turnsAtRanger && CrawlLogic.turnsAtRanger(route));
   }
 
   /* A via point adds an "arrive" in the middle. That is not the stand. */
@@ -1422,6 +1443,7 @@
     var i;
     for (i = 0; i < steps.length; i++) {
       if (steps[i] && steps[i].type === "arrive" && i < steps.length - 1) continue;
+      if (steps[i] && steps[i].type === "depart" && i > 0) continue;
       out.push(steps[i]);
     }
     parsed.steps = out;
@@ -1447,6 +1469,7 @@
 
   function useLeg(parsed, next, speakDepart) {
     if (CrawlLogic.isMiniBarnStop(next)) parsed.avoidHandlebar = true;
+    if (CrawlLogic.isLodgeStop && CrawlLogic.isLodgeStop(next)) parsed.lodgeStraight = true;
     state.legLoading = false;
     state.rerouting = false;
     state.nav = parsed;
@@ -1454,7 +1477,9 @@
     state.nav.standName = shown(next);
     state.nav.sells = (next && next.sells) || "";
     if (speakDepart) {
+      var keepArrive = !!(next && arrival && arrival.announced(keyOf(next)));
       state.navSpoken = {};
+      if (keepArrive) state.navSpoken.arrive = 1;
       state.navAlong = null;
       state.offStreak = 0;
       state.navZoomed = false;
@@ -1469,6 +1494,10 @@
     if (parsed.avoidHandlebar && !state.navSpoken.avoidHandlebar) {
       state.navSpoken.avoidHandlebar = 1;
       speak(CrawlLogic.avoidHandlebarLine(), { force: true });
+    }
+    if (parsed.lodgeStraight && !state.navSpoken.lodgeStraight) {
+      state.navSpoken.lodgeStraight = 1;
+      speak(CrawlLogic.lodgeStraightLine(), { force: true });
     }
     renderNav();
     if (state.rerouteUntil && state.rerouteUntil > Date.now()) {
@@ -1491,6 +1520,7 @@
       if (token !== navToken) return null;
       var cached = reason === "reroute" ? null : CrawlLogic.savedLegFromUser(state.routeCache, state.user, state.stands, next);
       if (cached && CrawlLogic.isMiniBarnStop(next) && !CrawlLogic.arrivesByWhirlwind(cached)) cached = null;
+      if (cached && !lodgeRouteOk(cached, next)) cached = null;
       if (cached) {
         state.navMiss = false;
         state.lastNavFetch = Date.now();
@@ -1498,6 +1528,7 @@
         return { kept: true };
       }
       var cover = reason === "reroute" ? null : CrawlLogic.savedRoadCovering(state.routeCache, state.user, next);
+      if (cover && !lodgeRouteOk(cover, next)) cover = null;
       if (cover) {
         state.navMiss = false;
         useLeg(cover, next, true);
@@ -1507,7 +1538,10 @@
       state.rerouting = reason === "reroute";
       if (state.rerouting) state.rerouteUntil = Date.now() + 1200;
       renderNav();
-      return fetchLiveRoute([state.user, next]).then(function (direct) {
+      var livePoints = (CrawlLogic.isLodgeStop && CrawlLogic.isLodgeStop(next))
+        ? approachPoints(next)
+        : [state.user, next];
+      return fetchLiveRoute(livePoints).then(function (direct) {
         if (!direct || token !== navToken) return { skip: true };
         var parsed = dropViaArrivals(CrawlLogic.parseOsrmRoute(direct.raw, shown(next)));
         parsed.fallback = false;
@@ -1515,6 +1549,15 @@
         /* Handlebar Road may be the road the driver is already on.
            That is fine when the route then leaves it for Highland
            Valley and enters the market on Whirlwind Lane. */
+        if (CrawlLogic.isLodgeStop && CrawlLogic.isLodgeStop(next) && !lodgeRouteOk(parsed, next)) {
+          return fetchLiveRoute(approachPoints(next)).then(function (viaLodge) {
+            if (!viaLodge || token !== navToken) return { skip: true };
+            var lodgeParsed = dropViaArrivals(CrawlLogic.parseOsrmRoute(viaLodge.raw, shown(next)));
+            lodgeParsed.fallback = false;
+            lodgeParsed.cached = false;
+            return lodgeParsed;
+          });
+        }
         if (!CrawlLogic.isMiniBarnStop(next) || CrawlLogic.arrivesByWhirlwind(parsed)) return parsed;
         return fetchLiveRoute(approachPoints(next)).then(function (via) {
           if (!via || token !== navToken) return { skip: true };
@@ -1541,7 +1584,9 @@
       }
       var saved = CrawlLogic.savedLegFromUser(state.routeCache, state.user, state.stands, next);
       if (saved && CrawlLogic.isMiniBarnStop(next) && !CrawlLogic.arrivesByWhirlwind(saved)) saved = null;
+      if (saved && !lodgeRouteOk(saved, next)) saved = null;
       if (!saved) saved = CrawlLogic.savedRoadCovering(state.routeCache, state.user, next);
+      if (saved && !lodgeRouteOk(saved, next)) saved = null;
       if (saved && saved.coords && saved.coords.length > 8) {
         useLeg(saved, next, true);
         return;
@@ -2123,13 +2168,16 @@
     if (!state.active || state.celebrating || !state.user) return;
     var next = nextStop();
     if (!next || !CrawlLogic.located(next)) return;
+    var key = keyOf(next);
+    if (state.visited[key] || (arrival && arrival.arrived(key))) return;
     var d = CrawlLogic.haversine(state.user, next);
-    if (CrawlLogic.shouldArrive(d, state.user.accuracy)) stamp(next);
+    if (arrival ? arrival.shouldStamp(key, d, state.user.accuracy) : CrawlLogic.shouldArrive(d, state.user.accuracy)) stamp(next);
   }
 
   function stamp(stand) {
     var key = keyOf(stand);
     if (!tourAllowed || !stand || state.visited[key] || state.celebrating) return;
+    if (arrival && !arrival.markArrived(key)) return;
     state.visited[key] = true;
     if (state.visitOrder.indexOf(key) < 0) state.visitOrder.push(key);
     state.celebrating = true;
@@ -2148,6 +2196,7 @@
         : finishMessage();
     }
     if (el.celNext) el.celNext.textContent = nxt ? "On to the next stop" : "Done";
+    if (arrival) arrival.markAnnounced(key);
     if (!state.navSpoken.arrive) {
       state.navSpoken.arrive = 1;
       speak(CrawlLogic.arrivalLine(shown(stand), stand && stand.sells));
@@ -2199,6 +2248,7 @@
 
   function openCelebrate() {
     var dialog = el.dialog;
+    celebrateClosedOnce = false;
     if (!dialog) return;
     if (typeof dialog.showModal === "function") {
       if (!dialog.open) dialog.showModal();
@@ -2207,20 +2257,27 @@
   }
 
   function onCelebrateClosed() {
+    if (celebrateClosedOnce) return;
+    celebrateClosedOnce = true;
     state.celebrating = false;
+    if (state.visitOrder.length) {
+      state.visited[state.visitOrder[state.visitOrder.length - 1]] = true;
+    }
     if (complete()) finishTour();
     render();
+    if (state.navOn && state.active) loadLeg("start");
     maybeArrive();
   }
 
   function closeCelebrate() {
     var dialog = el.dialog;
-    if (!dialog) { onCelebrateClosed(); return; }
-    if (typeof dialog.close === "function" && dialog.open) dialog.close();
-    else {
+    if (dialog) {
+      try {
+        if (typeof dialog.close === "function" && dialog.open) dialog.close();
+      } catch (e) { /* iPhone can ignore close(); the tour still advances. */ }
       dialog.removeAttribute("open");
-      onCelebrateClosed();
     }
+    onCelebrateClosed();
   }
 
   /* ---- order ---- */
@@ -2436,6 +2493,7 @@
     state.routedKey = "";
     state.visited = {};
     state.skipped = {};
+    if (arrival) arrival.reset();
     state.welcomed = false;
     state.custom = false;
     state.stands = (state.routes[state.start] || state.original).slice();
@@ -2681,6 +2739,7 @@
     stopWatch();
     state.visited = {};
     state.skipped = {};
+    if (arrival) arrival.reset();
     state.custom = false;
     state.stands = state.original.slice();
     state.celebrating = false;
@@ -3627,6 +3686,12 @@
     state.visited = resumed.visited;
     state.skipped = {};
     ((raw && raw.skipped) || []).forEach(function (k) { state.skipped[String(k)] = true; });
+    if (arrival) {
+      arrival.reset();
+      Object.keys(state.visited || {}).forEach(function (k) {
+        if (state.visited[k]) arrival.markArrived(k);
+      });
+    }
     state.firstStop = pack.firstStop || "mini-barn-market";
     state.startedAt = raw && raw.startedAt || 0;
     state.endedAt = raw && raw.endedAt || 0;

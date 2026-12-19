@@ -1130,6 +1130,140 @@
     return AVOID_HANDLEBAR_LINE;
   }
 
+  /* Arrival pin from the stand itself. The older park pin sat south of
+     the road, so a driving route turned left at the ranger station. */
+  var LODGE_PIN = { lat: 32.998177, lng: -116.944861 };
+  /* On Dos Picos Park Road, past the ranger station, before the left
+     turn into the stand. Routing through here keeps drivers straight
+     on the road instead of into the park. */
+  var LODGE_APPROACH = { lat: 32.99890, lng: -116.94315 };
+  var RANGER_STATION = { lat: 32.999056, lng: -116.941643 };
+  var LODGE_STRAIGHT_LINE = "Keep going straight past the ranger station. Then turn left.";
+
+  function isLodgeStop(stand) {
+    if (!stand) return false;
+    var slug = slugify(stand.crawlName || stand.stampName || stand.name || "");
+    if (slug === "the-lodge") return true;
+    if (!located(stand)) return false;
+    return haversine(stand, LODGE_PIN) < 40;
+  }
+
+  function lodgePin() {
+    return { lat: LODGE_PIN.lat, lng: LODGE_PIN.lng };
+  }
+
+  function lodgeApproach() {
+    return { lat: LODGE_APPROACH.lat, lng: LODGE_APPROACH.lng };
+  }
+
+  function lodgeStraightLine() {
+    return LODGE_STRAIGHT_LINE;
+  }
+
+  function leftish(mod) {
+    return mod === "left" || mod === "slight left" || mod === "sharp left";
+  }
+
+  /* A left turn beside the ranger station is the park entrance.
+     The crawl stay on Dos Picos Park Road past that gate. */
+  function turnsAtRanger(route) {
+    var steps = (route && route.steps) || [];
+    var i, step, d;
+    for (i = 0; i < steps.length; i++) {
+      step = steps[i];
+      if (!step || step.type === "arrive" || step.type === "depart") continue;
+      if (!leftish(step.modifier) && step.type !== "turn") continue;
+      if (!leftish(step.modifier)) continue;
+      if (step.lat == null || step.lng == null) continue;
+      d = haversine({ lat: step.lat, lng: step.lng }, RANGER_STATION);
+      if (d <= 90) return true;
+    }
+    var coords = (route && route.coords) || [];
+    var hitRanger = false;
+    var south = false;
+    for (i = 0; i < coords.length; i++) {
+      var pt = { lat: coords[i][0], lng: coords[i][1] };
+      if (haversine(pt, RANGER_STATION) <= 70) hitRanger = true;
+      if (hitRanger && pt.lat < 32.9976 && pt.lng > -116.9442 && pt.lng < -116.9412) south = true;
+    }
+    return south;
+  }
+
+  function arrivesPastRanger(route) {
+    if (!route) return false;
+    if (turnsAtRanger(route)) return false;
+    var coords = route.coords || [];
+    var i;
+    for (i = 0; i < coords.length; i++) {
+      if (haversine({ lat: coords[i][0], lng: coords[i][1] }, LODGE_APPROACH) <= 80) return true;
+    }
+    var steps = route.steps || [];
+    for (i = 0; i < steps.length; i++) {
+      if (steps[i] && steps[i].lat != null &&
+          haversine({ lat: steps[i].lat, lng: steps[i].lng }, LODGE_APPROACH) <= 80) return true;
+    }
+    return false;
+  }
+
+  /* One stamp and one arrival announcement per stop key. GPS jitter
+     around the fence, or a route reload, cannot fire the same stop twice. */
+  function createArrivalGuard() {
+    var arrived = {};
+    var announced = {};
+    return {
+      arrived: function (key) { return !!(key && arrived[key]); },
+      announced: function (key) { return !!(key && announced[key]); },
+      markAnnounced: function (key) {
+        if (key) announced[key] = 1;
+      },
+      markArrived: function (key) {
+        if (!key) return false;
+        if (arrived[key]) return false;
+        arrived[key] = 1;
+        announced[key] = 1;
+        return true;
+      },
+      shouldStamp: function (key, distanceMeters, accuracyMeters) {
+        if (!key || arrived[key]) return false;
+        return shouldArrive(distanceMeters, accuracyMeters);
+      },
+      shouldAnnounce: function (key) {
+        return !!(key && !announced[key] && !arrived[key]);
+      },
+      reset: function () {
+        arrived = {};
+        announced = {};
+      }
+    };
+  }
+
+  function stopDone(stand, visited, skipped) {
+    if (!stand) return true;
+    var key = standKey(stand);
+    return !!(visited && visited[key]) || !!(skipped && skipped[key]);
+  }
+
+  function nextOpenStop(stands, visited, skipped) {
+    var i;
+    for (i = 0; i < (stands || []).length; i++) {
+      if (!stopDone(stands[i], visited, skipped)) return stands[i];
+    }
+    return null;
+  }
+
+  /* Marks the current stop visited, then returns the next open stop.
+     A later GPS tick at the stop just left cannot select it again. */
+  function advanceTourStop(stands, visited, skipped) {
+    visited = visited || {};
+    var current = nextOpenStop(stands, visited, skipped);
+    if (current) visited[standKey(current)] = true;
+    return {
+      left: current,
+      next: nextOpenStop(stands, visited, skipped),
+      visited: visited
+    };
+  }
+
   function compassName(bearing) {
     if (bearing == null || !isFinite(bearing)) return "";
     var names = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"];
@@ -1946,6 +2080,7 @@
       "Starting from the West side.",
       "Rerouting.",
       AVOID_HANDLEBAR_LINE,
+      LODGE_STRAIGHT_LINE,
       stampSpeech("", null)
     ];
   }
@@ -1962,6 +2097,7 @@
       for (j = 0; j < more.length; j++) lines.push(more[j]);
     }
     if (route.standName) lines.push(arrivalLine(route.standName, route.sells || ""));
+    if (route.lodgeStraight) lines.push(LODGE_STRAIGHT_LINE);
     return lines;
   }
 
@@ -2257,6 +2393,12 @@
     };
   }
 
+  function routeNote(route) {
+    if (route && route.avoidHandlebar) return AVOID_HANDLEBAR_LINE;
+    if (route && route.lodgeStraight) return LODGE_STRAIGHT_LINE;
+    return "";
+  }
+
   function navBanner(progress, route) {
     if (!progress || !route) return null;
     var steps = route.steps || [];
@@ -2271,7 +2413,7 @@
         distance: progress.distanceToEnd,
         arriving: true,
         thenText: "",
-        avoidNote: route.avoidHandlebar ? AVOID_HANDLEBAR_LINE : ""
+        avoidNote: routeNote(route)
       };
     }
     /* A few yards of unnamed depart is not a turn. Say the road you
@@ -2293,10 +2435,21 @@
         distance: progress.distanceToManeuver,
         arriving: false,
         thenText: thenText,
-        avoidNote: route.avoidHandlebar ? AVOID_HANDLEBAR_LINE : ""
+        avoidNote: routeNote(route)
       };
     }
     var said = instructionFor(cur, step);
+    var rangerTurn = route.lodgeStraight && step && leftish(step.modifier) &&
+      step.lat != null && step.lng != null &&
+      haversine({ lat: step.lat, lng: step.lng }, RANGER_STATION) <= 90;
+    if (rangerTurn && progress.distanceToManeuver > 40) {
+      said = {
+        modifier: "straight",
+        bearing: said.bearing,
+        head: said.head,
+        street: "Continue straight past the ranger station"
+      };
+    }
     return {
       modifier: said.modifier,
       bearing: said.bearing,
@@ -2305,7 +2458,7 @@
       distance: progress.distanceToManeuver,
       arriving: false,
       thenText: thenLine(route, progress, step),
-      avoidNote: route.avoidHandlebar ? AVOID_HANDLEBAR_LINE : ""
+      avoidNote: routeNote(route)
     };
   }
 
@@ -2398,6 +2551,15 @@
     NAV_OFF_M: NAV_OFF_M,
     roadName: roadName,
     isMiniBarnStop: isMiniBarnStop,
+    isLodgeStop: isLodgeStop,
+    lodgePin: lodgePin,
+    lodgeApproach: lodgeApproach,
+    lodgeStraightLine: lodgeStraightLine,
+    turnsAtRanger: turnsAtRanger,
+    arrivesPastRanger: arrivesPastRanger,
+    createArrivalGuard: createArrivalGuard,
+    nextOpenStop: nextOpenStop,
+    advanceTourStop: advanceTourStop,
     routeUsesHandlebar: routeUsesHandlebar,
     arrivesByWhirlwind: arrivesByWhirlwind,
     whirlwindApproach: whirlwindApproach,
