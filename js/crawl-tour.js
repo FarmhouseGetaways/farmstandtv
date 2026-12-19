@@ -1867,7 +1867,7 @@
   }
 
   function choosingOrder() {
-    return !state.active && !state.ended && !state.welcomed && visitedCount() === 0 && skipCount() === 0;
+    return !state.active && !state.ended && !state.welcomed;
   }
 
   function paintPaused(kind) {
@@ -2210,7 +2210,9 @@
     speak(CrawlLogic.stampSpeech(nxt ? shown(nxt) : "", nextSeconds));
     if (nxt) state.skipDepart = true;
     state.lastSkipped = null;
+    var keepStops = !!state.orderOpen;
     closeMore();
+    if (keepStops) state.orderOpen = true;
     paintStamp(stand);
     openCelebrate();
     pressStamp();
@@ -2241,7 +2243,7 @@
     if (state.holdUnstamp) delete state.holdUnstamp[key];
     var next = nextStop();
     var isCurrent = !!(next && keyOf(next) === key);
-    if (isCurrent && !opts.quiet) {
+    if (isCurrent && (state.active || state.welcomed) && !opts.quiet) {
       stamp(stand);
       return;
     }
@@ -3127,15 +3129,15 @@
     var toggle = document.getElementById("start-toggle");
     var ask = document.getElementById("start-ask");
     var help = document.getElementById("start-help");
-    var choosing = !state.active && !done && !state.welcomed && nVis === 0 && skipCount() === 0;
+    var choosing = !state.active && !done && !state.welcomed;
     document.body.classList.toggle("is-choosing", choosing);
     if (ask) ask.hidden = !choosing;
     if (help) {
       help.hidden = !choosing;
       if (choosing) {
         help.textContent = locked
-          ? "Keep this order, or drag a stop to move it."
-          : "Keep this order, or drag a stop to move it. Then tap Start the tour.";
+          ? "Tap Stamp to mark a stop. Keep this order, or drag a stop to move it."
+          : "Tap Stamp to mark a stop. Keep this order, or drag a stop to move it. Then tap Start the tour.";
       }
     }
     var orderPanel = document.getElementById("order-panel");
