@@ -334,6 +334,34 @@
     if (node) node.classList.toggle("is-off", !on);
   }
 
+  function focusQuiet(node) {
+    if (!node || typeof node.focus !== "function") return;
+    try { node.focus({ preventScroll: true }); }
+    catch (e) { try { node.focus(); } catch (e2) { /* older browsers */ } }
+  }
+
+  function resetTourSheetScroll() {
+    var sheet = document.getElementById("tour-sheet");
+    if (sheet) sheet.scrollTop = 0;
+  }
+
+  /* Skip, Undo, the next stop, the recap, and a new tour all rewrite the
+     sheet. A phone leaves that panel scrolled to the buttons, and a
+     restored focus on Skip this stop pulls it down again. Pin it to the
+     top after the DOM and layout settle so Next stop and the Undo bar
+     stay on screen. */
+  function pinTourSheetTop() {
+    resetTourSheetScroll();
+    if (window.requestAnimationFrame) {
+      requestAnimationFrame(function () {
+        resetTourSheetScroll();
+        requestAnimationFrame(resetTourSheetScroll);
+      });
+    }
+    setTimeout(resetTourSheetScroll, 0);
+    setTimeout(resetTourSheetScroll, 80);
+  }
+
   /* ---- map ---- */
 
   function initMap() {
@@ -2065,6 +2093,7 @@
     save();
     setStatus("");
     render();
+    pinTourSheetTop();
     refreshRoute();
     showFinishMap();
     setTimeout(showFinishMap, 250);
@@ -2326,7 +2355,7 @@
     if (typeof dialog.showModal === "function") {
       if (!dialog.open) dialog.showModal();
     } else dialog.setAttribute("open", "");
-    if (el.celNext) el.celNext.focus();
+    if (el.celNext) focusQuiet(el.celNext);
   }
 
   function onCelebrateClosed() {
@@ -2338,6 +2367,7 @@
     }
     if (complete()) finishTour();
     render();
+    pinTourSheetTop();
     if (state.navOn && state.active) loadLeg("start");
     maybeArrive();
   }
@@ -2424,6 +2454,7 @@
     if (!dlg || !dlg.showModal || !title || !yes || !no) return Promise.resolve(false);
     return new Promise(function (resolve) {
       var settled = false;
+      var opener = document.activeElement;
       function finish(ok) {
         if (settled) return;
         settled = true;
@@ -2433,6 +2464,11 @@
         yes.removeEventListener("click", onYes);
         no.removeEventListener("click", onNo);
         if (dlg.open && dlg.close) dlg.close();
+        /* Dialog close puts focus back on Skip this stop and scrolls
+           that button into view. Keep the focus, leave the sheet put. */
+        if (opener && opener !== document.body && opener !== document.documentElement) {
+          focusQuiet(opener);
+        }
         resolve(!!ok);
       }
       function onYes() { finish(true); }
@@ -2496,6 +2532,7 @@
     closeMore();
     setStatus("");
     render();
+    pinTourSheetTop();
     var saved = state.routeCache && CrawlLogic.savedLegFromUser(state.routeCache, state.user, state.stands, nxt);
     state.skipDepart = true;
     speak(CrawlLogic.headingLine(shown(nxt), saved ? saved.seconds : null), { force: true, gesture: true });
@@ -2588,6 +2625,7 @@
     setStatus("");
     save();
     render();
+    pinTourSheetTop();
     refreshRoute();
   }
 
@@ -2702,6 +2740,7 @@
     setStatus("");
     save();
     render();
+    pinTourSheetTop();
     refreshRoute();
   }
 
@@ -3207,6 +3246,7 @@
     speak(line, { force: true, gesture: true });
     closeMore();
     startWatch();
+    pinTourSheetTop();
     if (state.map) {
       setTimeout(function () {
         if (!state.map) return;

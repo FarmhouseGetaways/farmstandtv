@@ -1024,6 +1024,7 @@ body.crawl-tour .masthead { flex-shrink: 0; }
   background: var(--bone);
   color: var(--ink);
   padding: 1rem var(--gutter) 1.4rem;
+  overflow-anchor: none;
 }
 .tour-title {
   font-family: var(--display);
@@ -2462,6 +2463,7 @@ body.nav-on .leaflet-top.leaflet-left { top: 12.5rem; }
     flex: 0 0 auto;
     max-height: 34vh;
     overflow: auto;
+    overflow-anchor: none;
   }
   body.crawl-tour.nav-on .stamp-card,
   body.crawl-tour.nav-on .tour-title,
