@@ -1,11 +1,8 @@
 /* Held nav clips stay off the public response until revealAt.
    Their ids live only in this function. The public manifest lists the
    other clips and has no held list, so hashing a guessed stand name
-   cannot confirm it. A private preview (?preview= the unlisted token)
-   and the time after revealAt can play every clip. Before that, a held
-   clip and a clip that does not exist get the same 404. */
-
-const PREVIEW = "h4k9mq2x";
+   cannot confirm it. After revealAt every clip can play. Before that, a
+   held clip and a clip that does not exist get the same 404. */
 
 const HELD_MS = {
   /* nav-voice-held:start */
@@ -187,9 +184,7 @@ async function serveManifest(url, context) {
   if (!data || typeof data !== "object") data = {};
   if (!data.clips || typeof data.clips !== "object") data.clips = {};
   delete data.held;
-  const preview = url.searchParams.get("preview") === PREVIEW;
-  let open = preview;
-  if (!open) open = await lineupOpen(url.origin);
+  const open = await lineupOpen(url.origin);
   if (!open) {
     Object.keys(HELD_MS).forEach((id) => { delete data.clips[id]; });
     return json(data, "public, max-age=300");
@@ -197,7 +192,7 @@ async function serveManifest(url, context) {
   Object.keys(HELD_MS).forEach((id) => {
     if (data.clips[id] == null) data.clips[id] = HELD_MS[id];
   });
-  return json(data, preview ? "private, no-store" : "public, max-age=300");
+  return json(data, "public, max-age=300");
 }
 
 let publicIds = null;
@@ -218,7 +213,7 @@ async function loadPublicIds(origin) {
 async function serveClip(url, context) {
   const file = url.pathname.split("/").pop() || "";
   const id = file.replace(/\.mp3$/i, "");
-  if (url.searchParams.get("preview") === PREVIEW || await lineupOpen(url.origin)) {
+  if (await lineupOpen(url.origin)) {
     return context.next();
   }
   const pub = await loadPublicIds(url.origin);

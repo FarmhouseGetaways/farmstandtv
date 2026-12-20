@@ -97,8 +97,8 @@ usage — and live in no repository.
   never spells a stand. The public manifest lists only clips that are
   already public. Clips for stands still marked `hold` are named only
   inside `netlify/edge-functions/crawl-voice-gate.js`, which answers
-  the same 404 for those and for any unknown id until `revealAt`
-  (the private preview query still plays them). Do not put a `held`
+  the same 404 for those and for any unknown id until `revealAt`.
+  Do not put a `held`
   list back in the public JSON. `js/crawl-tour.js` unlocks an `AudioContext`
   on a real tap, and a tour that starts from `?start=1` shows
   "Tap to turn on voice" until that tap. Clips then play in order, and

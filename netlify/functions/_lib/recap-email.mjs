@@ -7,7 +7,6 @@ import CrawlLogic from "../../../js/crawl-logic.js";
 import lineup from "../../../data/crawl2026.json" with { type: "json" };
 
 const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]{2,}$/;
-const PREVIEW = "h4k9mq2x";
 const SITE = "https://farmstand.tv/crawl2026";
 const QR = "https://farmstand.tv/images/crawl/crawl-2026-qr.png";
 const MAX_NAMES = 30;
@@ -45,14 +44,12 @@ function numberIn(value, max) {
 }
 
 /* The retreat line follows the stand's name. A changed description does
-   not drop it, and it stays out of the letter until the list is open or
-   the note came from the private preview. */
+   not drop it, and it stays out of the letter until the list is open. */
 export function recapPromoName(body, now) {
   const when = now == null ? Date.now() : now;
   const open = lineup.showStands === true ||
     (Number.isFinite(Date.parse(lineup.revealAt || "")) && when >= Date.parse(lineup.revealAt));
-  const preview = String(body && body.preview || "") === PREVIEW;
-  if (!open && !preview) return "";
+  if (!open) return "";
   const asked = cleanText(body && body.promo, 40);
   const found = (lineup.participants || []).find((p) => p && p.name === "The Lodge");
   if (!found || asked !== found.name) return "";

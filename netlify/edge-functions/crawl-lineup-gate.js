@@ -1,22 +1,13 @@
 /* Serves the crawl lineup and the saved driving legs.
    Until revealAt, stands marked hold are left out of the public JSON,
    and driving legs whose slugs are listed under held are left out too.
-   The private preview fetches these files with ?preview=<token> taken
-   from its own path. The token is the same unlisted path already in
-   netlify.toml. This file is not served as a static asset. */
-
-const PREVIEW = "h4k9mq2x";
+   This file is not served as a static asset. */
 
 function revealed(data) {
   if (!data || typeof data !== "object") return false;
   if (data.showStands === true) return true;
   const t = Date.parse(data.revealAt || "");
   return Number.isFinite(t) && Date.now() >= t;
-}
-
-function openFor(url, data) {
-  if (url.searchParams.get("preview") === PREVIEW) return true;
-  return revealed(data);
 }
 
 /* The retreat line on the recap is chosen by the stand's name.
@@ -111,7 +102,7 @@ export default async (req, context) => {
   }
   const routesFile = url.pathname.endsWith("/crawl-routes.json");
   const standsFile = url.pathname.endsWith("/stands.json");
-  const open = standsFile ? (url.searchParams.get("preview") === PREVIEW || await lineupOpen(url.origin)) : openFor(url, data);
+  const open = standsFile ? await lineupOpen(url.origin) : revealed(data);
   if (open) {
     if (routesFile) {
       const full = Object.assign({}, data);
