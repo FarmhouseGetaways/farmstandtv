@@ -46,12 +46,12 @@ test("a recap letter uses the card and leaves the retreat out before the reveal"
   assert.equal(early.html.indexOf("Red Barn"), -1);
 });
 
-test("the retreat line follows the stand name on the preview and after the reveal", function () {
-  const preview = prepareRecap(card({ preview: "h4k9mq2x" }), before);
-  assert.match(preview.html, /The Lodge · Farm stand/);
+test("the retreat line follows the stand name after the reveal", function () {
+  const early = prepareRecap(card({ preview: "h4k9mq2x" }), before);
+  assert.equal(early.html.indexOf("The Lodge"), -1);
   const opened = prepareRecap(card({ promo: "The Lodge", preview: "" }), after);
   assert.match(opened.html, /The Lodge · Farm stand/);
-  const wrong = prepareRecap(card({ promo: "Pop-up stand", preview: "h4k9mq2x" }), before);
+  const wrong = prepareRecap(card({ promo: "Pop-up stand", preview: "h4k9mq2x" }), after);
   assert.equal(wrong.html.indexOf("The Lodge"), -1);
   const none = prepareRecap(card({ names: [] }), before);
   assert.match(none.html, /Merry Christmas! Thanks for crawling with us\./);
@@ -83,8 +83,8 @@ test("nothing is called sent unless Resend accepts it", async function () {
   assert.equal(refused.sent, undefined);
 
   let sentBody = null;
-  const accepted = await deliverRecap(card({ preview: "h4k9mq2x" }), {
-    now: before,
+  const accepted = await deliverRecap(card({ preview: "" }), {
+    now: after,
     key: "test-key",
     fetchImpl: async (url, init) => {
       sentBody = { url, init };

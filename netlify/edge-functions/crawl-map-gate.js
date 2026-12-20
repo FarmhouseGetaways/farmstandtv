@@ -1,6 +1,5 @@
 /* Until revealAt (or showStands is forced on), the public tour URL sends
-   people back to the crawl page. The private preview path is a different
-   URL and is not handled here. Starting the tour itself waits until
+   people back to the crawl page. Starting the tour itself waits until
    tourOpensAt, which the page checks. */
 function revealed(data) {
   if (!data) return false;

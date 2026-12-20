@@ -30,55 +30,30 @@
   to = "/.netlify/functions/emailoctopus-status"
   status = 200
 
-# Private crawl preview. Same pages as /crawl2026, at a path that is not
-# linked, not in the sitemap, and not guessable. Do not add this path to
-# any page. The preview manifest and the manifest link are attached here,
-# on the way out, so the public pages never name this path.
-[[edge_functions]]
-  function = "crawl-preview-manifest"
-  path = "/crawl2026-preview-h4k9mq2x/manifest.webmanifest"
-
-[[edge_functions]]
-  function = "crawl-preview-html"
-  path = "/crawl2026-preview-h4k9mq2x"
-
-[[edge_functions]]
-  function = "crawl-preview-html"
-  path = "/crawl2026-preview-h4k9mq2x/"
-
-[[edge_functions]]
-  function = "crawl-preview-html"
-  path = "/crawl2026-preview-h4k9mq2x/map"
-
-[[edge_functions]]
-  function = "crawl-preview-html"
-  path = "/crawl2026-preview-h4k9mq2x/map/"
-
-[[redirects]]
-  from = "/crawl2026-preview-h4k9mq2x/map"
-  to = "/crawl2026/map.html"
-  status = 200
-
-[[redirects]]
-  from = "/crawl2026-preview-h4k9mq2x/map/"
-  to = "/crawl2026/map.html"
-  status = 200
-
+# The retired private crawl preview. Force a 404 so the old rewrite cannot
+# keep serving the live crawl HTML at that unlisted path.
 [[redirects]]
   from = "/crawl2026-preview-h4k9mq2x"
-  to = "/crawl2026/index.html"
-  status = 200
+  to = "/404.html"
+  status = 404
+  force = true
 
 [[redirects]]
   from = "/crawl2026-preview-h4k9mq2x/"
-  to = "/crawl2026/index.html"
-  status = 200
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/crawl2026-preview-h4k9mq2x/*"
+  to = "/404.html"
+  status = 404
+  force = true
 
 # Christmas Crawl. Pretty URLs already serve crawl2026/index.html at
 # /crawl2026; these keep /crawl2026 and /crawl2026/map explicit.
 # The public /crawl2026/map URL is gated by netlify/edge-functions/crawl-map-gate.js.
-# While showStands is false it redirects to /crawl2026. The private preview
-# path above is separate and still opens the tour.
+# While showStands is false it redirects to /crawl2026.
 [[redirects]]
   from = "/crawl2026/digital-map"
   to = "/crawl2026/digital-map.html"
