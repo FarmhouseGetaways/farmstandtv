@@ -121,8 +121,60 @@ test("a manual passport stamp can be toggled and does not stick after unstamp", 
   assert.match(map, /id="leg-stamp"/);
   assert.match(tour, /togglePassportStamp/);
   assert.match(tour, /data-stamp/);
-  assert.match(landing, /toggleSavedVisit/);
-  assert.equal(readFileSync(join(root, "crawl-sw.js"), "utf8").indexOf('xmas-crawl-14') >= 0, true);
+  assert.equal(landing.indexOf("toggleSavedVisit"), -1);
+  assert.equal(landing.indexOf("Show on the map"), -1);
+  assert.equal(readFileSync(join(root, "crawl-sw.js"), "utf8").indexOf('xmas-crawl-15') >= 0, true);
+});
+
+test("the crawl wrap-up is past tense and the tour url redirects", function () {
+  var page = readFileSync(join(root, "crawl2026/index.html"), "utf8");
+  var home = readFileSync(join(root, "index.html"), "utf8");
+  var toml = readFileSync(join(root, "netlify.toml"), "utf8");
+  var landing = readFileSync(join(root, "js/crawl.js"), "utf8");
+  var digital = readFileSync(join(root, "crawl2026/digital-map.html"), "utf8");
+  var gate = readFileSync(join(root, "netlify/edge-functions/crawl-map-gate.js"), "utf8");
+  var sw = readFileSync(join(root, "crawl-sw.js"), "utf8");
+  var forbidden = [
+    "OPEN NOW", "Coming soon", "Start the tour", "Plan your route",
+    "Show on the map", "self-guided", "Carissa", "Cory", "single-handedly",
+    "single handled", "619-866-8446", "Pop-up stand"
+  ];
+  [page, landing, digital].forEach(function (src) {
+    forbidden.forEach(function (word) {
+      assert.equal(src.indexOf(word), -1, word);
+    });
+  });
+  assert.match(page, /That&rsquo;s a wrap!/);
+  assert.match(page, /Thank you for joining the 2026 Ramona Farm Stand Christmas Crawl/);
+  assert.match(page, /The 21 stands that <em class="lit">took part\./);
+  assert.match(page, /By the numbers/);
+  assert.match(page, /1,052/);
+  assert.match(page, /4,986/);
+  assert.match(page, /64,017/);
+  assert.match(page, /2,500&ndash;4,000\+/);
+  assert.match(page, /\$150K&ndash;\$350K\+/);
+  assert.match(page, /What the crawl brought <em class="lit">to Ramona\./);
+  assert.match(page, /View the 2026 Christmas Crawl map/);
+  assert.equal(page.indexOf("/crawl2026/map"), -1);
+  assert.equal(page.indexOf("How it works"), -1);
+  var homeCrawl = home.split('class="crawl-home"')[1].split("</section>")[0];
+  assert.match(homeCrawl, /That&rsquo;s a wrap/);
+  assert.match(homeCrawl, /href="\/crawl2026\/"/);
+  assert.equal(homeCrawl.indexOf("/crawl2026/map"), -1);
+  assert.equal(digital.indexOf("/crawl2026/map"), -1);
+  ["/crawl2026/map", "/crawl2026/map/", "/crawl2026/map/*", "/crawl2026/map.html"].forEach(function (from) {
+    var at = toml.indexOf('from = "' + from + '"');
+    assert.ok(at >= 0, from);
+    var block = toml.slice(at, at + 180);
+    assert.match(block, /to = "\/crawl2026\/"/);
+    assert.match(block, /status = 301/);
+    assert.match(block, /force = true/);
+  });
+  assert.equal(toml.indexOf('to = "/crawl2026/map.html"'), -1);
+  assert.equal(gate.indexOf("path:"), -1);
+  var shell = sw.split("SHELL = [")[1].split("];")[0];
+  assert.equal(shell.indexOf("/crawl2026/map"), -1);
+  assert.match(sw, /Response\.redirect\("\/crawl2026\/", 301\)/);
 });
 
 test("west crawl arrival fires once and Next advances from Indian Iron Farms", function () {
