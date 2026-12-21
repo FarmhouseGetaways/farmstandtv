@@ -50,10 +50,33 @@
   status = 404
   force = true
 
-# Christmas Crawl. Pretty URLs already serve crawl2026/index.html at
-# /crawl2026; these keep /crawl2026 and /crawl2026/map explicit.
-# The public /crawl2026/map URL is gated by netlify/edge-functions/crawl-map-gate.js.
-# While showStands is false it redirects to /crawl2026.
+# Christmas Crawl. The tour is over. Pretty URLs serve the wrap-up at
+# /crawl2026. Old tour links redirect there, including a trailing slash,
+# anything under the map path, and the HTML file itself.
+[[redirects]]
+  from = "/crawl2026/map"
+  to = "/crawl2026/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/crawl2026/map/"
+  to = "/crawl2026/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/crawl2026/map/*"
+  to = "/crawl2026/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/crawl2026/map.html"
+  to = "/crawl2026/"
+  status = 301
+  force = true
+
 [[redirects]]
   from = "/crawl2026/digital-map"
   to = "/crawl2026/digital-map.html"
@@ -62,11 +85,6 @@
 [[redirects]]
   from = "/crawl2026/digital-map/"
   to = "/crawl2026/digital-map.html"
-  status = 200
-
-[[redirects]]
-  from = "/crawl2026/map"
-  to = "/crawl2026/map.html"
   status = 200
 
 [[redirects]]

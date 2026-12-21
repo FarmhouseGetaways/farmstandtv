@@ -1,5 +1,9 @@
-/* Home-screen tip for the crawl pages only. */
+/* Keeps the crawl cache current. The home-screen tip only shows
+   where the page still asks for it. */
 (function () {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/crawl-sw.js").catch(function () {});
+  }
   var tip = document.getElementById("install-tip");
   if (!tip) return;
   if (/\/map\/?$/.test(location.pathname)) return;
@@ -38,8 +42,4 @@
     tip.hidden = true;
     try { localStorage.setItem(KEY, "1"); } catch (err) { /* dismissed for this view */ }
   });
-
-  if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/crawl-sw.js").catch(function () {});
-  }
 })();

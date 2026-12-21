@@ -37,7 +37,7 @@
   "hideHours": ["mini-barn-market"],
   "date": "Saturday and Sunday, December 19 and 20, 2026",
   "time": "9 AM to 5 PM, both days",
-  "prizes": "Snap a photo at every crawl stand you visit, tag the stand, and use #RamonaFarmStandCrawl. Every stand you post is one entry to win a holiday gift basket full of goodies from the crawl stands.",
+  "prizes": "Visitors posted photos from the stands with #RamonaFarmStandCrawl for a chance at a holiday gift basket.",
   "participants": [
     { "name": "Mini Barn Market", "instagram": "minibarnmarket", "logo": "/images/stands/mini-barn-market.webp" },
     { "name": "Little Farm Pets", "instagram": "littlefarm_pets", "stampName": "Little Farm Pets", "hold": true },

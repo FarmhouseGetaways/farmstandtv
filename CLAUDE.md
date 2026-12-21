@@ -91,6 +91,7 @@ usage — and live in no repository.
   estate-wide; see the root `farmhousegetaways/CLAUDE.md` for the incident.
 - `/images/logo-red.png` and `/images/logo-tan.png` are referenced somewhere
   and 404 — they belong to Mini Barn Market and pre-date the repo.
+- **The 2026 Christmas Crawl is over.** `/crawl2026/` is the wrap-up, in past tense, with the weekend stats and the 21 stands. `/crawl2026/map`, `/crawl2026/map/`, and `/crawl2026/map/*` are 301 redirects to `/crawl2026/` in `netlify.toml` (`force = true`), and `map.html` redirects the same way. Do not put the live tour, "OPEN NOW", or "Start the tour" back on the public page.
 - **The crawl voice is recorded audio, not `speechSynthesis`.**
   `tools/build-nav-voice.mjs` writes `audio/nav/<id>.mp3` and
   `data/nav-voice.json`. The id is a hash of the line, so a filename
